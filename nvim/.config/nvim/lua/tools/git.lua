@@ -135,9 +135,12 @@ local function update_signs(buf)
 end
 
 local function schedule_update(buf)
-	if timers[buf] then
-		timers[buf]:stop()
-		timers[buf]:close()
+	local existing = timers[buf]
+	if existing then
+		existing:stop()
+		if not existing:is_closing() then
+			existing:close()
+		end
 	end
 	local t = vim.uv.new_timer()
 	timers[buf] = t
@@ -148,7 +151,9 @@ local function schedule_update(buf)
 			if timers[buf] == t then
 				timers[buf] = nil
 			end
-			t:close()
+			if not t:is_closing() then
+				t:close()
+			end
 			update_signs(buf)
 		end)
 	)
