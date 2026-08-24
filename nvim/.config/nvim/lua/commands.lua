@@ -1,11 +1,11 @@
 -- Custom :user commands and general autocmds not tied to a language/tool.
 -- Contributes: autocmds, usercmds.
 -- Commands: :FloatingTerminal, :CloseFloatingTerminal, :RunTest, :RunFile,
--- :Run, :Lazygit, :ColorPicker, :Keymaps, :ConfigReload, :UpdateQueries,
+-- :Run, :ColorPicker, :Keymaps, :ConfigReload, :UpdateQueries,
 -- :Cht, :Docs.
 -- Autocmds: yank highlight, resize equalize, term-close cleanup, restore
 -- cursor to last position. Disabling loses :RunFile/:RunTest and the
--- floating terminal/lazygit/colorscheme pickers.
+-- floating terminal/colorscheme pickers.
 
 local terminal_state = { buf = nil, win = nil, is_open = false }
 
@@ -254,35 +254,6 @@ local function colorscheme_picker()
 	end, opts)
 end
 
-local function lazygit()
-	local buf = vim.api.nvim_create_buf(false, true)
-	local width = vim.o.columns
-	local height = vim.o.lines - 1
-	local win = vim.api.nvim_open_win(buf, true, {
-		relative = "editor",
-		width = width,
-		height = height,
-		row = 0,
-		col = 0,
-		style = "minimal",
-		border = "rounded",
-	})
-	vim.fn.jobstart("lazygit", {
-		term = true,
-		on_exit = function()
-			vim.schedule(function()
-				if vim.api.nvim_win_is_valid(win) then
-					vim.api.nvim_win_close(win, true)
-				end
-				if vim.api.nvim_buf_is_valid(buf) then
-					vim.api.nvim_buf_delete(buf, { force = true })
-				end
-			end)
-		end,
-	})
-	vim.cmd("startinsert")
-end
-
 local function show_keymaps()
 	vim.cmd("enew | put =execute('map')")
 	vim.bo.modifiable = false
@@ -518,7 +489,6 @@ return {
 		{ "ColorPicker", colorscheme_picker, {} },
 		{ "RunTest", run_test, {} },
 		{ "RunFile", run_file, {} },
-		{ "Lazygit", lazygit, {} },
 		{ "Run", run_async, { nargs = "+" } },
 		{ "UpdateQueries", update_queries, { nargs = "*", complete = "dir" } },
 		{ "Cht", cht, { nargs = "+" } },

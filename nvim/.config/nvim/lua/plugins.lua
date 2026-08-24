@@ -7,7 +7,19 @@
 -- Installing this plugin because I coded myself, so it doenst count as
 -- a plugin:
 vim.pack.add({ "https://github.com/crisecheverria/present.nvim" })
-require("present").setup()
+require("present").setup({
+	-- footer_image = {
+	-- 	path = "~/zk-notes/assets/terminal-contraataca.png",
+	-- 	width = 140,
+	-- 	height = 24,
+	-- },
+})
+
+-- image.nvim: renders images (e.g. in present.nvim slides) via the terminal's
+-- graphics protocol. Needs a Kitty-protocol-capable terminal; works in tmux
+-- with `allow-passthrough on` (tmux 3.3+).
+vim.pack.add({ "https://github.com/3rd/image.nvim" })
+require("image").setup()
 
 -- A jump plugin
 vim.pack.add({ "https://github.com/yorickpeterse/nvim-jump" })
@@ -35,6 +47,15 @@ vim.pack.add({ "https://github.com/ibhagwan/fzf-lua" })
 require("fzf-lua").setup({
 	defaults = {
 		header = false,
+	},
+	-- Default grep icon-decoration spawns a fresh headless nvim (via bob's
+	-- nightly build) per keystroke to fetch file/git icons over RPC; rapid
+	-- typing fires overlapping spawns that silently drop reload output
+	-- (fzf shows the typed query but the results list stays empty).
+	-- Disabling multiprocess falls back to a lightweight RPC callback into
+	-- the already-running instance instead of spawning new processes.
+	grep = {
+		multiprocess = false,
 	},
 	winopts = {
 		backdrop = 100,
@@ -115,7 +136,6 @@ require("snacks").setup({
 					desc = "Config",
 					action = ":edit " .. vim.fn.stdpath("config") .. "/init.lua",
 				},
-				{ icon = " ", key = "l", desc = "Lazygit", action = ":Lazygit" },
 				{ icon = " ", key = "q", desc = "Quit", action = ":qa" },
 			},
 		},
@@ -134,6 +154,69 @@ require("nvim-autopairs").setup({
 	check_ts = true,
 	fast_wrap = {},
 })
+
+-- LuaSnip: snippet engine (expand/jump keymaps in lua/keymaps.lua). Custom
+-- snippets live in lua/luasnip/*.lua and are lazy-loaded per filetype.
+-- jsregexp is an optional C extension used for regex-based transforms in
+-- snippets; auto-built in the background on first launch if the compiled
+-- artifact is missing (requires `make` + a C compiler).
+vim.pack.add({ "https://github.com/L3MON4D3/LuaSnip" })
+
+local function ensure_jsregexp_built()
+	local luasnip_lua_path = vim.api.nvim_get_runtime_file("lua/luasnip/init.lua", false)[1]
+	if not luasnip_lua_path then
+		return
+	end
+
+	local luasnip_root = vim.fn.fnamemodify(luasnip_lua_path, ":h:h:h")
+	local artifact = luasnip_root .. "/deps/jsregexp/jsregexp.so"
+	if vim.fn.has("win32") == 1 then
+		artifact = luasnip_root .. "/deps/jsregexp/jsregexp.dll"
+	end
+
+	if not vim.uv.fs_stat(artifact) then
+		vim.notify("Building LuaSnip jsregexp in the background...", vim.log.levels.INFO)
+		vim.system({ "make", "install_jsregexp" }, { cwd = luasnip_root }, function(out)
+			vim.schedule(function()
+				if out.code == 0 then
+					vim.notify("LuaSnip jsregexp built successfully!", vim.log.levels.INFO)
+				else
+					vim.notify(
+						"Failed to build LuaSnip jsregexp:\n" .. (out.stderr or out.stdout or ""),
+						vim.log.levels.ERROR
+					)
+				end
+			end)
+		end)
+	end
+end
+ensure_jsregexp_built()
+
+local snippet_path = vim.fn.stdpath("config") .. "/lua/luasnip/"
+if vim.uv.fs_stat(snippet_path) then
+	require("luasnip.loaders.from_lua").lazy_load({ paths = { snippet_path } })
+end
+
+require("luasnip").setup({
+	update_events = { "TextChanged", "TextChangedI" },
+	enable_autosnippets = true,
+	store_selection_keys = "<Tab>",
+})
+
+-- emoji.nvim: `:Emoji` picker (bound to <leader>ie) to insert emojis/kaomojis
+-- at the cursor via vim.ui.select. plugin_path is overridden because it
+-- defaults to a lazy.nvim-style path; vim.pack installs under site/pack/core.
+vim.pack.add({ "https://github.com/Allaman/emoji.nvim" })
+require("emoji").setup({
+	plugin_path = vim.fs.joinpath(vim.fn.stdpath("data"), "site/pack/core/opt/"),
+})
+
+-- code-preview.nvim: shows a diff preview in Neovim before Claude Code (or
+-- other supported agents) writes a file change, via PreToolUse/PostToolUse
+-- hooks. Per-project opt-in: run `:CodePreviewInstallClaudeCodeHooks` inside
+-- a project to write the hooks to its .claude/settings.local.json.
+vim.pack.add({ "https://github.com/Cannon07/code-preview.nvim" })
+require("code-preview").setup()
 
 -- conform.nvim: formatters per filetype, format on save. Filetypes without a
 -- declared formatter are skipped — no LSP fallback (conform's default is to

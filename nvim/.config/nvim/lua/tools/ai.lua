@@ -1,4 +1,6 @@
 -- Claude integration via `claude -p` (non-interactive, streams stdout).
+-- Runs with --permission-mode acceptEdits, so it can edit/create files
+-- without a TTY to prompt for approval.
 -- Contributes: usercmds (:AIChat, :AIStop).
 -- :AIChat opens a >>>user / <<<assistant split.
 -- Signals progress via Terminal command OSC 9;4. Distinct from `claudecode.nvim`
@@ -75,7 +77,7 @@ local function stream_to_buf(buf, start_row, prompt, on_done)
 	start_progress()
 	start_spinner(buf, start_row)
 
-	active_job = vim.fn.jobstart({ "claude", "-p", prompt }, {
+	active_job = vim.fn.jobstart({ "claude", "-p", prompt, "--permission-mode", "acceptEdits" }, {
 		on_stdout = function(_, data)
 			vim.schedule(function()
 				if not got_output then

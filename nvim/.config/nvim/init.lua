@@ -1,3 +1,8 @@
+-- Compat: this build's LuaJIT doesn't polyfill table.unpack (only the Lua
+-- 5.1-style global `unpack` exists), which trips up plugins that assume
+-- Lua 5.2+ (e.g. emoji.nvim). Shim it before anything else loads.
+table.unpack = table.unpack or unpack
+
 -- Neovim 0.12 experimental UI2: redesigned messages and command-line
 require("vim._core.ui2").enable({})
 
@@ -186,7 +191,7 @@ for _, config in pairs({
 	"plugins", -- third-party plugins (pack.add + setup): jump, snacks, conform, nvim-lint, nvim-autopairs, ...
 	"statusline", -- custom statusline: mode, git branch, diagnostics, LSP clients, line count
 	"keymaps", -- global keymaps: leader bindings, window nav, auto-pairs, Claude/Llama shortcuts
-	"commands", -- :FloatingTerminal, :RunTest, :RunFile, :Lazygit, :ColorPicker, :Keymaps, :Run
+	"commands", -- :FloatingTerminal, :RunTest, :RunFile, :ColorPicker, :Keymaps, :Run
 	"treesitter", -- register parsers + auto-start on FileType
 	"tools/find", -- fuzzy `:find` via fd + matchfuzzy (sets 'findfunc')
 	"tools/textobjects", -- custom text objects: around/inside brackets, pairs, lines

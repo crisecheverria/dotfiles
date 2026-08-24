@@ -1,7 +1,7 @@
 -- Global keymaps (all modes).
 -- Contributes: keymaps, unbinds.
 -- Includes: jj-escape, leader bindings for find/grep/buffer/test/run/
--- lazygit/colorscheme, window navigation
+-- colorscheme, window navigation
 -- (<C-hjkl> and <M-arrows>), line-move (<a-j/k>), visual `s` surround.
 -- Bracket/quote autopairs live in nvim-autopairs (lua/plugins.lua).
 -- Disabling this module leaves you with only Neovim defaults.
@@ -68,7 +68,6 @@ return {
 			end,
 			{ desc = "Diagnostics → quickfix" },
 		},
-		{ { "n" }, "<leader>gg", "<cmd>Lazygit<cr>", { desc = "open lazygit" } },
 		{ { "n" }, "<leader>u", "<cmd>Undotree<cr>", { desc = "Toggle undo tree" } },
 		{ { "n" }, "<leader>df", ":DiffTool ", { desc = "DiffTool <left> <right>" } },
 		{
@@ -138,6 +137,14 @@ return {
 			[["zy:%s/\V<C-r>z//gI<Left><Left><Left>]],
 			{ desc = "rename: substitute selection (buffer)" },
 		},
+		{
+			{ "n", "i" },
+			"<leader>ie",
+			function()
+				require("emoji").insert()
+			end,
+			{ desc = "Insert emoji" },
+		},
 		{ { "n" }, "<leader>b", ":buffer<space>", { desc = "switch buffer" } },
 		{
 			{ "n" },
@@ -200,6 +207,31 @@ return {
 		{ { "n", "v" }, "m", "%", { desc = "jump to matching bracket" } },
 		{ { "n", "v" }, "<Space>", ":", { desc = "command-line mode" } },
 		{ { "n", "v" }, ":", ",", { desc = "reverse f/t" } },
+		-- LuaSnip (lua/plugins.lua)
+		{
+			{ "i" },
+			"<C-k>",
+			function()
+				require("luasnip").expand()
+			end,
+			{ silent = true, desc = "expand snippet" },
+		},
+		{
+			{ "i", "s" },
+			"<C-j>",
+			function()
+				require("luasnip").jump(1)
+			end,
+			{ silent = true, desc = "next snippet placeholder" },
+		},
+		{
+			{ "i", "s" },
+			"<C-l>",
+			function()
+				require("luasnip").jump(-1)
+			end,
+			{ silent = true, desc = "previous snippet placeholder" },
+		},
 	},
 	unbinds = {
 		{ { "n", "v" }, "g0" },

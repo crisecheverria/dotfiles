@@ -4,6 +4,10 @@
       "rev": "0172d3caae2d8b967c9d47aa7557295f1481e5df",
       "src": "https://github.com/ThePrimeagen/99"
     },
+    "LuaSnip": {
+      "rev": "0abc8f390b278c3b4aabc4c004ac8a088b65cf24",
+      "src": "https://github.com/L3MON4D3/LuaSnip"
+    },
     "aether.nvim": {
       "rev": "386ff6f884220b3ae9affbc8271aace4c92012c0",
       "src": "https://github.com/bjarneo/aether.nvim"
@@ -71,6 +75,10 @@
     "hackerman.nvim": {
       "rev": "d7699ce7639686b8f3a5ae108b496a32ee5c076d",
       "src": "https://github.com/bjarneo/hackerman.nvim"
+    },
+    "image.nvim": {
+      "rev": "88351f1f7d9dbae286e671ce3690a49660dd8a5c",
+      "src": "https://github.com/3rd/image.nvim"
     },
     "jumpy.nvim": {
       "rev": "48005417fba6faf69fb582c8e3e30879f442e2be",
@@ -161,7 +169,7 @@
       "src": "https://github.com/nvim-lua/plenary.nvim"
     },
     "present.nvim": {
-      "rev": "f3568b604b3b1c91b736acac838bb3f6a68f4144",
+      "rev": "6dcb77a4f36e75cd5fd6250b22a2cf42fc70ca30",
       "src": "https://github.com/crisecheverria/present.nvim"
     },
     "render-markdown.nvim": {
