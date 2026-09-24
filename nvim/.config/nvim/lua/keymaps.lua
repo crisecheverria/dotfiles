@@ -74,7 +74,7 @@ return {
 			{ "n" },
 			"<leader>f",
 			function()
-				require("fzf-lua").files()
+				Snacks.picker.files()
 			end,
 			{ desc = "Find files" },
 		},
@@ -82,7 +82,7 @@ return {
 			{ "n" },
 			"<leader>g",
 			function()
-				require("fzf-lua").live_grep({ prompt = "Grep> " })
+				Snacks.picker.grep({ title = "Grep" })
 			end,
 			{ desc = "Live grep" },
 		},
@@ -90,9 +90,10 @@ return {
 			{ "n" },
 			"<leader>G",
 			function()
-				require("fzf-lua").live_grep({
-					prompt = "Grep (all)> ",
-					no_ignore = true,
+				Snacks.picker.grep({
+					title = "Grep (all)",
+					hidden = true,
+					ignored = true,
 					follow = true,
 				})
 			end,

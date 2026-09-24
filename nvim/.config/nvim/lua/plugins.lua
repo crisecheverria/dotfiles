@@ -42,62 +42,64 @@ vim.pack.add({ "https://codeberg.org/ziglang/zig.vim" })
 -- nvim-treesitter: parser installer only (highlighting handled by treesitter.lua)
 vim.pack.add({ "https://github.com/nvim-treesitter/nvim-treesitter" })
 
--- fzf-lua: file picker, live grep, and api discovery
-vim.pack.add({ "https://github.com/ibhagwan/fzf-lua" })
-require("fzf-lua").setup({
-	defaults = {
-		header = false,
-	},
-	-- Default grep icon-decoration spawns a fresh headless nvim (via bob's
-	-- nightly build) per keystroke to fetch file/git icons over RPC; rapid
-	-- typing fires overlapping spawns that silently drop reload output
-	-- (fzf shows the typed query but the results list stays empty).
-	-- Disabling multiprocess falls back to a lightweight RPC callback into
-	-- the already-running instance instead of spawning new processes.
-	grep = {
-		multiprocess = false,
-	},
-	winopts = {
-		backdrop = 100,
-		fullscreen = true,
-		preview = { layout = "vertical", vertical = "down:50%" },
-	},
-	hls = { normal = "NormalFloat", border = "FloatBorder" },
-	keymap = {
-		builtin = {
-			["<S-Up>"] = "",
-			["<S-down>"] = "",
-		},
-		fzf = {
-			["ctrl-h"] = "backward-kill-word",
-			["shift-down"] = "half-page-down",
-			["shift-up"] = "half-page-up",
-			["home"] = "first",
-			["end"] = "last",
-			["ctrl-q"] = "select-all+accept",
-		},
-	},
-	actions = {
-		files = {
-			true,
-			["enter"] = nil,
-			["ctrl-s"] = nil,
-			["ctrl-v"] = nil,
-			["ctrl-t"] = nil,
-			["alt-q"] = nil,
-			["alt-Q"] = nil,
-			["alt-h"] = nil,
-			["alt-f"] = nil,
-		},
-	},
-})
-
--- snacks.nvim: floating terminal (used by claudecode), global picker, and
--- startup dashboard with a small keys menu.
+-- snacks.nvim: floating terminal (used by claudecode), global picker (files,
+-- grep, buffers, explorer — see lua/keymaps.lua), and startup dashboard with a
+-- small keys menu.
+--
+-- The picker replaced fzf-lua here: its matcher is pure Lua, so live grep no
+-- longer shells out per keystroke to decorate results (fzf-lua's multiprocess
+-- grep spawned a headless nvim per keystroke for icons, and overlapping spawns
+-- silently dropped reload output — typed query visible, results list empty).
 vim.pack.add({ "https://github.com/folke/snacks.nvim" })
 require("snacks").setup({
 	picker = {
 		enabled = true,
+		-- Fullscreen with the preview stacked underneath, mirroring the old
+		-- fzf-lua `winopts` (fullscreen + vertical down:50%).
+		--
+		-- Registered as a named preset rather than an inline `layout.layout`
+		-- box: snacks skips preset resolution entirely once a box is present,
+		-- so an inline box would also drag `vim.ui.select` (:Emoji,
+		-- :ColorPicker) and the explorer sidebar into fullscreen.
+		layouts = {
+			fullscreen = {
+				fullscreen = true,
+				layout = {
+					backdrop = false,
+					box = "vertical",
+					border = "rounded",
+					title = "{title} {live} {flags}",
+					title_pos = "center",
+					{ win = "input", height = 1, border = "bottom" },
+					{ win = "list", border = "none" },
+					{ win = "preview", title = "{preview}", height = 0.5, border = "top" },
+				},
+			},
+		},
+		layout = { cycle = true, preset = "fullscreen" },
+		win = {
+			input = {
+				keys = {
+					-- Shift-Up/Down page the result list (not the preview).
+					["<S-Down>"] = { "list_scroll_down", mode = { "i", "n" } },
+					["<S-Up>"] = { "list_scroll_up", mode = { "i", "n" } },
+					["<Home>"] = { "list_top", mode = { "i", "n" } },
+					["<End>"] = { "list_bottom", mode = { "i", "n" } },
+					-- Send every result to the quickfix list, not just the
+					-- selection (fzf-lua's `select-all+accept`).
+					["<c-q>"] = { "qflist_all", mode = { "i", "n" } },
+				},
+			},
+			list = {
+				keys = {
+					["<S-Down>"] = "list_scroll_down",
+					["<S-Up>"] = "list_scroll_up",
+					["<Home>"] = "list_top",
+					["<End>"] = "list_bottom",
+					["<c-q>"] = "qflist_all",
+				},
+			},
+		},
 		sources = {
 			explorer = { hidden = true }, -- show dotfiles in the tree
 		},
@@ -118,7 +120,7 @@ require("snacks").setup({
 					key = "f",
 					desc = "Find file",
 					action = function()
-						require("fzf-lua").files()
+						Snacks.picker.files()
 					end,
 				},
 				{
@@ -126,7 +128,7 @@ require("snacks").setup({
 					key = "g",
 					desc = "Live grep",
 					action = function()
-						require("fzf-lua").live_grep()
+						Snacks.picker.grep()
 					end,
 				},
 				{ icon = " ", key = "r", desc = "Recent files", action = ":lua Snacks.dashboard.pick('oldfiles')" },

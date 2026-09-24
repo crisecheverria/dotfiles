@@ -1,10 +1,12 @@
 local module = {}
-local fzf = require("fzf-lua")
 
+-- Everything after ` -- ` is passed through to ripgrep as extra args (both
+-- fzf-lua and snacks.picker parse the search string that way), so test files
+-- are excluded with an rg glob rather than by the pattern itself.
 local rules = {
 	Golang = {
-		Function = [[^func +(?:\([a-zA-Z0-9_]+ +\*?[a-zA-Z0-9_]+(?:\[.+\])?\))? *[A-Z][a-zA-Z0-9_]* -- !*test* ]],
-		Type = [[^type +[A-Z][a-zA-Z0-9_]+ -- !*test* ]],
+		Function = [[^func +(?:\([a-zA-Z0-9_]+ +\*?[a-zA-Z0-9_]+(?:\[.+\])?\))? *[A-Z][a-zA-Z0-9_]* -- -g=!*test*]],
+		Type = [[^type +[A-Z][a-zA-Z0-9_]+ -- -g=!*test*]],
 	},
 	Lua = {
 		Function = [[(?:function [a-zA-Z0-9_]+\(|[a-zA-Z0-9_]+ = function\(|= def\()]],
@@ -31,7 +33,10 @@ end
 
 module.module_api_search = function()
 	local path = vim.api.nvim_buf_get_name(0)
-	local operation = fzf.grep
+	-- Extra grep opts: default is the whole cwd; Rust/Lua narrow to the
+	-- current file (snacks passes `dirs` straight to rg, which accepts a
+	-- file path as well as a directory).
+	local scope = {}
 
 	local programming_language = nil
 	if not path:match("^oil://.*") then
@@ -54,46 +59,41 @@ module.module_api_search = function()
 		end
 	end
 	if programming_language == nil then
-		fzf.live_grep()
+		Snacks.picker.grep()
 		return
-	else
-		if not path:match("^oil://.*") and (programming_language == "Rust" or programming_language == "Lua") then
-			operation = fzf.grep_curbuf
-		end
-		local items = {}
-		for item in pairs(rules[programming_language]) do
-			table.insert(items, item)
-		end
-		table.sort(items)
-		table.insert(items, "Any")
-		fzf.fzf_exec(items, {
-			prompt = string.format("Search Package (%s) > ", programming_language),
-			actions = {
-				["default"] = function(selected, opts)
-					if selected == nil then
-						return
-					end
-					selected = selected[1]
-					if selected == "Any" then
-						fzf.live_grep()
-					else
-						operation({
-							search = rules[programming_language][selected],
-							no_esc = true,
-							-- Error: unable to init vim.regex
-							-- https://github.com/ibhagwan/fzf-lua/issues/1858#issuecomment-2689899556
-							-- The message is mostly informational, this happens due to the
-							-- previewer trying to convert the regex to vim magic pattern (in
-							-- order to highlight it), but not all cases can be covered so the
-							-- previewer will highlight the cursor column only (instead of the
-							-- entire pattern).
-							silent = true,
-						})
-					end
-				end,
-			},
-		})
 	end
+
+	if not path:match("^oil://.*") and (programming_language == "Rust" or programming_language == "Lua") then
+		scope.dirs = { path }
+	end
+
+	local items = {}
+	for item in pairs(rules[programming_language]) do
+		table.insert(items, item)
+	end
+	table.sort(items)
+	table.insert(items, "Any")
+
+	Snacks.picker.select(items, {
+		prompt = string.format("Search Package (%s)", programming_language),
+	}, function(selected)
+		if selected == nil then
+			return
+		end
+		if selected == "Any" then
+			Snacks.picker.grep(scope)
+			return
+		end
+		-- `live = false` fixes the rg pattern to the rule and lets typing
+		-- fuzzy-filter the results, matching fzf-lua's `grep` (as opposed to
+		-- `live_grep`, which re-runs rg on every keystroke).
+		Snacks.picker.grep(vim.tbl_extend("error", scope, {
+			search = rules[programming_language][selected],
+			live = false,
+			regex = true,
+			title = string.format("%s %s", programming_language, selected:gsub("_", " ")),
+		}))
+	end)
 end
 
 return module

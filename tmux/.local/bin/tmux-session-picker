@@ -1,0 +1,50 @@
+#!/bin/bash
+# tmux-session-picker — fzf picker over tmux sessions; Enter switches to one.
+#
+# Bound to prefix+s in utility.conf. Runs inside display-popup, so the
+# switch-client at the end acts on the client that opened the popup.
+# Sessions are listed most-recently-attached first, with the current one
+# omitted — so Enter on the top row is "jump back to where I just was".
+set -uo pipefail
+
+command -v fzf >/dev/null 2>&1 || {
+    tmux display-message 'tmux-session-picker: fzf is required'
+    exit 0
+}
+
+current="$(tmux display-message -p '#S')"
+
+# Popup sessions are hidden: they are meant to be attached inside a popup by
+# C-l / prefix+y, not switched to on the outer client. Same option the plugin
+# reads, so a custom prefix keeps them hidden here too.
+popup_prefix="$(tmux show-option -gqv @claude_session_prefix)"
+popup_prefix="${popup_prefix:-claude-}"
+
+# name<TAB>display. The sort key (last attached) is dropped once sorted, so the
+# display column is the whole of what fzf shows and searches.
+rows="$(
+    tmux list-sessions -F '#{session_last_attached}	#{session_name}	#{session_windows}	#{?session_attached,●,·}	#{session_path}' |
+        sort -t$'\t' -k1,1nr |
+        awk -F'\t' -v cur="$current" -v home="$HOME" -v pre="$popup_prefix" 'BEGIN { OFS = "\t" }
+            $2 == cur { next }
+            index($2, pre) == 1 { next }
+            {
+                path = $5
+                sub("^" home, "~", path)
+                print $2, sprintf("%s %-22s %2s win  %s", $4, $2, $3, path)
+            }'
+)"
+
+[ -z "$rows" ] && {
+    tmux display-message 'No other sessions'
+    exit 0
+}
+
+sel="$(printf '%s\n' "$rows" | fzf --ansi --delimiter=$'\t' --with-nth=2 \
+    --reverse --cycle --no-multi --info=inline \
+    --header="switch session · now in $current" \
+    --preview='tmux capture-pane -ep -t {1}' \
+    --preview-window='up,60%')"
+
+[ -z "$sel" ] && exit 0
+tmux switch-client -t "$(printf '%s' "$sel" | cut -f1)"

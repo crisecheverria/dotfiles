@@ -1,7 +1,8 @@
 #!/bin/bash
 # tmux-popup <prefix> <cmd> <session-name> <cwd> [origin-window]
-# Toggle a persistent per-cwd tmux popup session.
-# Press the bound key to open; press again from inside to dismiss.
+# Open (or re-attach to) a persistent per-cwd tmux popup session.
+# Pressing the bound key from inside a popup warns instead of nesting another,
+# matching tmux-claude-session-manager's prefix+y behaviour.
 # origin-window, when given, is recorded as @claude_origin so
 # tmux-claude-session-manager can forward a bell back to that window and the
 # picker can jump to it. Omit it for popups that need no round trip.
@@ -12,7 +13,7 @@ CWD="$4"
 ORIGIN="${5:-}"
 
 if [[ "$SESSION_NAME" == ${PREFIX}-* ]]; then
-    tmux detach-client
+    tmux display-message '🫪 Popup window already open'
 else
     SESSION="${PREFIX}-$(echo "$CWD" | md5sum | cut -c1-8)"
     tmux has-session -t "$SESSION" 2>/dev/null || \

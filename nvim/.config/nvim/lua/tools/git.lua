@@ -1530,7 +1530,7 @@ return {
 	keymaps = {
 		{ { "v" }, "<leader>s",  ":Gstage<CR>",      { desc = "Stage hunk(s)" } },
 		{ { "v" }, "<leader>d",  ":Gdiscard<CR>",    { desc = "Discard hunk(s)" } },
-		{ { "n" }, "<leader>gc", "<cmd>Gcommit<cr>", { desc = "Git commit" } },
-		{ { "n" }, "<leader>gh", "<cmd>Ghistory %<cr>", { desc = "Git file history" } },
+		-- <leader>gc / <leader>gh removed: <leader>g is the grep picker, so
+		-- both shadowed it behind a timeout. Use :Gcommit and :Ghistory %.
 	},
 }
