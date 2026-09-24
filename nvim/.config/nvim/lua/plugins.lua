@@ -148,6 +148,25 @@ require("snacks").setup({
 	},
 })
 
+-- claudecode.nvim: the real Claude Code WebSocket/MCP protocol (same one the
+-- official VS Code/JetBrains extensions use), so this session sees open
+-- buffers, selections and diagnostics, and understands @-mentions of files
+-- already open in Neovim. Rendered as a floating panel docked to the right
+-- half via snacks.nvim's terminal provider. Keymaps + the multi-session
+-- background-agent manager built on top live in tools/claude.lua.
+vim.pack.add({ "https://github.com/coder/claudecode.nvim" })
+require("claudecode").setup({
+	git_repo_cwd = true,
+	terminal = {
+		provider = "snacks",
+		snacks_win_opts = {
+			position = "right",
+			width = 0.5,
+			border = "rounded",
+		},
+	},
+})
+
 -- nvim-autopairs: insert/skip pairs, <BS> deletes both halves, <CR> expands
 -- {|} into a multi-line block. Treesitter-aware (no autopair inside strings/
 -- comments where it would be wrong, e.g. apostrophe in "don't").

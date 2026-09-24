@@ -1,0 +1,421 @@
+-- Native Neovim replacement for the tmux-based Claude workflow
+-- (tmux/.config/tmux/plugins/tmux-claude-session-manager, aka tmux-claude-hatch):
+-- several `claude` CLIs running as background terminal buffers, one per
+-- task/project, surfaced in a floating panel and a status/preview picker --
+-- without needing tmux just to keep more than one session around.
+--
+-- Two halves:
+--
+-- 1. claudecode.nvim (setup in plugins.lua) owns ONE IDE-aware session: it
+--    speaks the real Claude Code WebSocket/MCP protocol, so that instance
+--    sees open buffers, selections and diffs, and understands `@file`
+--    mentions against them. The protocol only ever binds one session per
+--    lock file, so this is necessarily singular. Its keymaps live below
+--    (<leader>ac/af/ab/as/am/aa/ad).
+-- 2. This module manages any number of *plain* `claude` sessions -- each
+--    its own terminal buffer and process, no IDE awareness, just a place to
+--    run an independent task and check on it later. Status per session
+--    (working/waiting/idle) comes from `claude agents --json` (Claude Code
+--    >= 2.1.139), matched by pid -- the same mechanism the tmux plugin
+--    used, so no Claude Code hooks are required.
+--
+-- `<leader>al` lists both kinds together (plus any `claude` running loose
+-- outside Neovim), with a live terminal preview; `/compact`, `/clear`,
+-- `/model`, `/mcp`, `/context` and `@file` all work unmodified inside every
+-- session because each one is the real interactive `claude` TUI in a real
+-- pty -- its own input box is the "chat" box, nothing here reimplements it.
+--
+-- Contributes: keymaps, usercmds.
+
+local M = {}
+
+M.sessions = {} -- background sessions this Neovim instance started
+M.panel = { win = nil }
+M.current = nil
+
+local function git_root(path)
+	local result = vim.system({ "git", "-C", path, "rev-parse", "--show-toplevel" }, { text = true }):wait()
+	if result.code == 0 then
+		return vim.trim(result.stdout)
+	end
+	return nil
+end
+
+local function default_cwd()
+	local cwd = vim.fn.getcwd()
+	return git_root(cwd) or cwd
+end
+
+-- Status: `claude agents --json` lists every running session (interactive
+-- and background) system-wide, keyed by pid -- regardless of whether it was
+-- started by this Neovim instance, another terminal, or tmux.
+local agents_by_pid = {}
+
+local function refresh_agents()
+	agents_by_pid = {}
+	local ok, result = pcall(function()
+		return vim.system({ "claude", "agents", "--json" }, { text = true }):wait(500)
+	end)
+	if not ok or not result or result.code ~= 0 or not result.stdout or result.stdout == "" then
+		return
+	end
+	local ok_json, agents = pcall(vim.json.decode, result.stdout)
+	if not ok_json or type(agents) ~= "table" then
+		return
+	end
+	for _, agent in ipairs(agents) do
+		if agent.pid then
+			agents_by_pid[agent.pid] = agent
+		end
+	end
+end
+
+local STATUS = {
+	busy = { "● working", "DiagnosticError" },
+	waiting = { "● waiting", "DiagnosticWarn" },
+	idle = { "● idle", "DiagnosticOk" },
+}
+
+-- describe(pid, fallback_running) -> icon, hl, name
+local function describe(pid, fallback_running)
+	local agent = pid and agents_by_pid[pid]
+	if agent then
+		local status = STATUS[agent.status] or { "● " .. tostring(agent.status), "Comment" }
+		return status[1], status[2], agent.name
+	end
+	if fallback_running then
+		return "● running", "Comment", nil
+	end
+	return "○ exited", "Comment", nil
+end
+
+local function remove_session(session)
+	for i, s in ipairs(M.sessions) do
+		if s == session then
+			table.remove(M.sessions, i)
+			break
+		end
+	end
+	if M.current == session then
+		M.current = M.sessions[1]
+		if M.current then
+			M.show_session(M.current)
+		elseif M.panel.win and vim.api.nvim_win_is_valid(M.panel.win) then
+			vim.api.nvim_win_close(M.panel.win, true)
+			M.panel.win = nil
+		end
+	end
+end
+
+--- Start a new background `claude` session rooted at `cwd` (defaults to the
+--- current project's git root). Returns the session table, or nil on failure.
+function M.spawn_session(cwd)
+	cwd = (cwd and cwd ~= "") and cwd or default_cwd()
+	if vim.fn.isdirectory(cwd) == 0 then
+		vim.notify("claude: not a directory: " .. cwd, vim.log.levels.ERROR)
+		return nil
+	end
+
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].bufhidden = "hide"
+
+	local session = {
+		buf = buf,
+		cwd = cwd,
+		name = vim.fn.fnamemodify(cwd, ":t"),
+		created = os.time(),
+	}
+
+	local job_id = vim.api.nvim_buf_call(buf, function()
+		return vim.fn.jobstart({ "claude" }, {
+			cwd = cwd,
+			term = true,
+			on_exit = function()
+				vim.schedule(function()
+					remove_session(session)
+				end)
+			end,
+		})
+	end)
+
+	if job_id <= 0 then
+		vim.api.nvim_buf_delete(buf, { force = true })
+		vim.notify("claude: failed to start `claude` in " .. cwd, vim.log.levels.ERROR)
+		return nil
+	end
+
+	session.job_id = job_id
+	session.pid = vim.fn.jobpid(job_id)
+	table.insert(M.sessions, session)
+	return session
+end
+
+local function panel_geometry()
+	local width = math.floor(vim.o.columns * 0.5)
+	return {
+		relative = "editor",
+		width = width,
+		height = vim.o.lines - vim.o.cmdheight - 3,
+		row = 1,
+		col = vim.o.columns - width - 1,
+		style = "minimal",
+		border = "rounded",
+	}
+end
+
+--- Show `session` in the floating right-half panel, opening it if needed.
+function M.show_session(session)
+	M.current = session
+	if M.panel.win and vim.api.nvim_win_is_valid(M.panel.win) then
+		vim.api.nvim_win_set_buf(M.panel.win, session.buf)
+		vim.api.nvim_set_current_win(M.panel.win)
+	else
+		M.panel.win = vim.api.nvim_open_win(session.buf, true, panel_geometry())
+		vim.wo[M.panel.win].winhighlight = "Normal:NormalFloat,FloatBorder:FloatBorder"
+	end
+	vim.cmd("startinsert")
+end
+
+--- Toggle the panel: hide it if open, otherwise show the last-viewed session
+--- (or the first running one).
+function M.toggle_panel()
+	if M.panel.win and vim.api.nvim_win_is_valid(M.panel.win) then
+		vim.api.nvim_win_close(M.panel.win, false)
+		M.panel.win = nil
+		return
+	end
+	M.current = M.current or M.sessions[1]
+	if not M.current then
+		vim.notify("claude: no background sessions -- <leader>ao to start one", vim.log.levels.INFO)
+		return
+	end
+	M.show_session(M.current)
+end
+
+--- Prompt for a directory and start+show a new background session there.
+function M.new_session()
+	local dir = vim.fn.input("Claude session directory: ", default_cwd(), "dir")
+	if dir == "" then
+		return
+	end
+	local session = M.spawn_session(vim.fn.expand(dir))
+	if session then
+		M.show_session(session)
+	end
+end
+
+--- Stop the session currently shown in the panel.
+function M.kill_current()
+	if not M.current then
+		vim.notify("claude: no current session", vim.log.levels.INFO)
+		return
+	end
+	vim.fn.jobstop(M.current.job_id)
+end
+
+-- Picker ----------------------------------------------------------------
+
+local function ide_item()
+	local ok, terminal = pcall(require, "claudecode.terminal")
+	if not ok then
+		return nil
+	end
+	local buf = terminal.get_active_terminal_bufnr()
+	if not buf or not vim.api.nvim_buf_is_valid(buf) then
+		return nil
+	end
+	local job_id = vim.b[buf].terminal_job_id
+	local pid = job_id and vim.fn.jobpid(job_id) or nil
+	local icon, hl, name = describe(pid, true)
+	name = name or "Claude Code (IDE session)"
+	return {
+		text = "ide " .. name,
+		buf = buf,
+		kind = "ide",
+		icon = icon,
+		icon_hl = hl,
+		name = name,
+		cwd = vim.fn.getcwd(),
+	}
+end
+
+local function background_items()
+	local items = {}
+	for _, session in ipairs(M.sessions) do
+		local icon, hl, name = describe(session.pid, true)
+		items[#items + 1] = {
+			text = (name or session.name) .. " " .. session.cwd,
+			buf = session.buf,
+			session = session,
+			kind = "background",
+			icon = icon,
+			icon_hl = hl,
+			name = name or session.name,
+			cwd = session.cwd,
+		}
+	end
+	return items
+end
+
+local function external_items()
+	local tracked = {}
+	for _, session in ipairs(M.sessions) do
+		if session.pid then
+			tracked[session.pid] = true
+		end
+	end
+	local ok, terminal = pcall(require, "claudecode.terminal")
+	if ok then
+		local buf = terminal.get_active_terminal_bufnr()
+		local job_id = buf and vim.b[buf].terminal_job_id
+		local pid = job_id and vim.fn.jobpid(job_id)
+		if pid then
+			tracked[pid] = true
+		end
+	end
+
+	local items = {}
+	for pid, agent in pairs(agents_by_pid) do
+		if not tracked[pid] and agent.kind == "interactive" then
+			local status = STATUS[agent.status] or { "● " .. tostring(agent.status), "Comment" }
+			items[#items + 1] = {
+				text = "external " .. (agent.name or "") .. " " .. (agent.cwd or ""),
+				agent = agent,
+				kind = "external",
+				icon = status[1],
+				icon_hl = status[2],
+				name = agent.name,
+				cwd = agent.cwd,
+			}
+		end
+	end
+	return items
+end
+
+local function format_item(item)
+	local ret = {
+		{ item.icon .. " ", item.icon_hl },
+		{ item.name or "(unnamed)", "SnacksPickerLabel" },
+		{ "  " },
+		{ item.cwd or "", "SnacksPickerComment" },
+	}
+	if item.kind == "ide" then
+		table.insert(ret, { "  [ide]", "SnacksPickerSpecial" })
+	elseif item.kind == "external" then
+		table.insert(ret, { "  [external]", "Comment" })
+	end
+	return ret
+end
+
+local function preview_item(ctx)
+	if ctx.item.buf then
+		return Snacks.picker.preview.file(ctx)
+	end
+	local agent = ctx.item.agent or {}
+	ctx.preview:set_lines({
+		"External Claude session -- not managed by this Neovim instance,",
+		"so there's no terminal to preview or jump into.",
+		"",
+		"name:   " .. tostring(agent.name),
+		"cwd:    " .. tostring(agent.cwd),
+		"pid:    " .. tostring(agent.pid),
+		"status: " .. tostring(agent.status),
+	})
+end
+
+--- Open the session picker: every background session this Neovim started,
+--- the claudecode.nvim IDE session if one is running, and any other
+--- `claude` running loose elsewhere on the machine.
+function M.open_picker()
+	refresh_agents()
+
+	local items = {}
+	local ide = ide_item()
+	if ide then
+		items[#items + 1] = ide
+	end
+	vim.list_extend(items, background_items())
+	vim.list_extend(items, external_items())
+
+	if #items == 0 then
+		vim.notify("claude: no sessions running -- <leader>ao to start one", vim.log.levels.INFO)
+		return
+	end
+
+	Snacks.picker.pick({
+		source = "claude_sessions",
+		title = "Claude sessions",
+		items = items,
+		format = format_item,
+		preview = preview_item,
+		confirm = function(picker, item)
+			picker:close()
+			if item.kind == "background" then
+				M.show_session(item.session)
+			elseif item.kind == "ide" then
+				vim.cmd("ClaudeCodeFocus")
+			else
+				vim.notify(
+					"claude: '"
+						.. tostring(item.name)
+						.. "' is external -- open a terminal at "
+						.. tostring(item.cwd)
+						.. " to attach",
+					vim.log.levels.INFO
+				)
+			end
+		end,
+		actions = {
+			claude_kill = function(picker)
+				local item = picker:current()
+				if item and item.kind == "background" then
+					vim.fn.jobstop(item.session.job_id)
+					picker:refresh()
+				elseif item then
+					vim.notify("claude: can only kill sessions started from this Neovim", vim.log.levels.WARN)
+				end
+			end,
+		},
+		win = {
+			input = { keys = { ["<c-x>"] = { "claude_kill", mode = { "n", "i" } } } },
+			list = { keys = { ["<c-x>"] = "claude_kill" } },
+		},
+	})
+end
+
+return {
+	keymaps = {
+		-- claudecode.nvim: the single IDE-aware session (setup in plugins.lua).
+		-- Sees open buffers/selections/diagnostics and understands @-mentions
+		-- of files already open in Neovim.
+		{ { "n" }, "<leader>ac", "<cmd>ClaudeCode<cr>", { desc = "Claude: toggle IDE session" } },
+		{ { "n" }, "<leader>af", "<cmd>ClaudeCodeFocus<cr>", { desc = "Claude: focus IDE session" } },
+		{ { "n" }, "<leader>ab", "<cmd>ClaudeCodeAdd %<cr>", { desc = "Claude: add current buffer" } },
+		{ { "v" }, "<leader>as", "<cmd>ClaudeCodeSend<cr>", { desc = "Claude: send selection" } },
+		{ { "n" }, "<leader>am", "<cmd>ClaudeCodeSelectModel<cr>", { desc = "Claude: select model" } },
+		{ { "n" }, "<leader>aa", "<cmd>ClaudeCodeDiffAccept<cr>", { desc = "Claude: accept diff" } },
+		{ { "n" }, "<leader>ad", "<cmd>ClaudeCodeDiffDeny<cr>", { desc = "Claude: deny diff" } },
+
+		-- This module: any number of plain background sessions.
+		{ { "n" }, "<leader>ao", M.new_session, { desc = "Claude: new background session" } },
+		{ { "n" }, "<leader>al", M.open_picker, { desc = "Claude: list sessions" } },
+		{ { "n" }, "<leader>ap", M.toggle_panel, { desc = "Claude: toggle session panel" } },
+		{ { "n" }, "<leader>ax", M.kill_current, { desc = "Claude: kill current session" } },
+	},
+	usercmds = {
+		{
+			"ClaudeSessionNew",
+			function(opts)
+				local dir = opts.args ~= "" and vim.fn.expand(opts.args) or nil
+				local session = M.spawn_session(dir)
+				if session then
+					M.show_session(session)
+				end
+			end,
+			{ nargs = "?", complete = "dir", desc = "Start a new background Claude session" },
+		},
+		{ "ClaudeSessionList", M.open_picker, { desc = "List Claude sessions" } },
+		{ "ClaudeSessionPanel", M.toggle_panel, { desc = "Toggle the Claude session panel" } },
+		{ "ClaudeSessionKill", M.kill_current, { desc = "Kill the current Claude session" } },
+	},
+}
