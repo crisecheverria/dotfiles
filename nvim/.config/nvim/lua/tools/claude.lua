@@ -57,6 +57,15 @@ end
 -- session to get the same awareness -- no separate server per session.
 -- Returns nil (no extra env) if claudecode.nvim isn't loaded or its server
 -- hasn't started.
+--
+-- Verified (headless, by inspecting the spawned process's open sockets):
+-- the `claude` process only actually opens the local connection when its
+-- own cwd relates to the workspace the server was started for -- an
+-- unrelated cwd (e.g. a directory outside this project) gets these env vars
+-- but silently stays a plain session. spawn_session()'s default cwd (the
+-- git root) already satisfies this for the common case; a session opened
+-- for a different project deliberately won't get buffer awareness for
+-- *this* project's buffers.
 local function ide_env()
 	local ok, server = pcall(require, "claudecode.server.init")
 	if not ok or type(server.state) ~= "table" or not server.state.port then
@@ -65,6 +74,10 @@ local function ide_env()
 	return {
 		ENABLE_IDE_INTEGRATION = "true",
 		CLAUDE_CODE_SSE_PORT = tostring(server.state.port),
+		-- Not proven necessary on its own, but claudecode.nvim sets this on its
+		-- own managed terminal alongside the two above, so it's included here
+		-- for parity at no real cost.
+		FORCE_CODE_TERMINAL = "true",
 	}
 end
 
