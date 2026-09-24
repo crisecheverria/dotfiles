@@ -44,9 +44,16 @@ local function git_root(path)
 	return nil
 end
 
+-- Mirrors claudecode.nvim's own cwd resolution (build_config in
+-- claudecode/terminal.lua): git root of the *current buffer's file*, not
+-- Neovim's global cwd. Those two diverge as soon as you open a file from a
+-- different project than the one Neovim happened to be launched in -- and a
+-- background session spawned at the wrong directory is exactly the case
+-- that silently fails to join the IDE server (see ide_env() above).
 local function default_cwd()
-	local cwd = vim.fn.getcwd()
-	return git_root(cwd) or cwd
+	local file = vim.fn.expand("%:p")
+	local base = (file ~= "" and vim.fn.fnamemodify(file, ":h")) or vim.fn.getcwd()
+	return git_root(base) or base
 end
 
 -- Env vars that let a plain `claude` process join claudecode.nvim's
