@@ -165,6 +165,13 @@ require("claudecode").setup({
 			border = "rounded",
 		},
 	},
+	-- A proposed diff otherwise splits whatever window layout you're already
+	-- in. Opening it in its own tab keeps the working layout untouched --
+	-- :w/<leader>aa to accept, :q/<leader>ad to reject, then switch back.
+	diff_opts = {
+		open_in_new_tab = true,
+		hide_terminal_in_new_tab = true,
+	},
 })
 
 -- nvim-autopairs: insert/skip pairs, <BS> deletes both halves, <CR> expands
