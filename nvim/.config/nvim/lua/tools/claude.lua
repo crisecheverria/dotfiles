@@ -6,15 +6,18 @@
 --
 -- Two halves:
 --
--- 1. claudecode.nvim (setup in plugins.lua) owns ONE IDE-aware session: it
---    speaks the real Claude Code WebSocket/MCP protocol, so that instance
---    sees open buffers, selections and diffs, and understands `@file`
---    mentions against them. The protocol only ever binds one session per
---    lock file, so this is necessarily singular. Its keymaps live below
---    (<leader>ac/af/ab/as/am/aa/ad).
--- 2. This module manages any number of *plain* `claude` sessions -- each
---    its own terminal buffer and process, no IDE awareness, just a place to
---    run an independent task and check on it later. Status per session
+-- 1. claudecode.nvim (setup in plugins.lua) runs the real Claude Code
+--    WebSocket/MCP protocol server for this Neovim instance -- the same one
+--    the official VS Code/JetBrains extensions speak. Its own dedicated
+--    terminal (<leader>ac/af/ab/as/am/aa/ad below) is the one with the
+--    convenience commands: :ClaudeCodeAdd, send-selection, diff review.
+-- 2. This module manages any number of *additional* `claude` sessions --
+--    each its own terminal buffer/process, for independent background
+--    tasks. Every one of them is also handed CLAUDE_CODE_SSE_PORT +
+--    ENABLE_IDE_INTEGRATION for claudecode.nvim's already-running server
+--    (see ide_env() below), so they see the same open-buffers/selection
+--    state too -- the server broadcasts to every connected client, not just
+--    the one claudecode.nvim itself opened. Status per session
 --    (working/waiting/idle) comes from `claude agents --json` (Claude Code
 --    >= 2.1.139), matched by pid -- the same mechanism the tmux plugin
 --    used, so no Claude Code hooks are required.
@@ -44,6 +47,25 @@ end
 local function default_cwd()
 	local cwd = vim.fn.getcwd()
 	return git_root(cwd) or cwd
+end
+
+-- Env vars that let a plain `claude` process join claudecode.nvim's
+-- already-running WebSocket server for this Neovim instance, the same way
+-- its own managed terminal does (see claudecode/terminal.lua's
+-- get_claude_command_and_env). The server broadcasts open-buffer/selection
+-- state to every connected client, so this is enough for a background
+-- session to get the same awareness -- no separate server per session.
+-- Returns nil (no extra env) if claudecode.nvim isn't loaded or its server
+-- hasn't started.
+local function ide_env()
+	local ok, server = pcall(require, "claudecode.server.init")
+	if not ok or type(server.state) ~= "table" or not server.state.port then
+		return nil
+	end
+	return {
+		ENABLE_IDE_INTEGRATION = "true",
+		CLAUDE_CODE_SSE_PORT = tostring(server.state.port),
+	}
 end
 
 -- Status: `claude agents --json` lists every running session (interactive
@@ -130,6 +152,7 @@ function M.spawn_session(cwd)
 		return vim.fn.jobstart({ "claude" }, {
 			cwd = cwd,
 			term = true,
+			env = ide_env(),
 			on_exit = function()
 				vim.schedule(function()
 					remove_session(session)
