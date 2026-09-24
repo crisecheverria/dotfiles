@@ -256,6 +256,47 @@ function M.kill_current()
 	vim.fn.jobstop(M.current.job_id)
 end
 
+--- Jump to an external session's project: there's no process of ours to
+--- attach to, so this just gets Neovim there -- switch to an already-open
+--- buffer under that directory if one exists, otherwise open a file
+--- explorer rooted at it.
+function M.goto_external(item)
+	local cwd = item.cwd
+	if not cwd or cwd == "" then
+		vim.notify("claude: no directory known for '" .. tostring(item.name) .. "'", vim.log.levels.WARN)
+		return
+	end
+
+	-- Resolved through fs_realpath (not just fnamemodify ":p"), since a
+	-- symlinked path (e.g. macOS's /tmp) would otherwise never prefix-match a
+	-- buffer name that Neovim already resolved when the file was opened.
+	local root = (vim.uv.fs_realpath(cwd) or vim.fn.fnamemodify(cwd, ":p")) .. "/"
+	local target_buf = nil
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buflisted then
+			local name = vim.api.nvim_buf_get_name(buf)
+			if name ~= "" then
+				local real = vim.uv.fs_realpath(name) or vim.fn.fnamemodify(name, ":p")
+				if vim.startswith(real, root) then
+					target_buf = buf
+					break
+				end
+			end
+		end
+	end
+
+	vim.cmd("cd " .. vim.fn.fnameescape(cwd))
+	if target_buf then
+		vim.api.nvim_set_current_buf(target_buf)
+	else
+		Snacks.explorer({ cwd = cwd })
+	end
+	vim.notify(
+		"claude: '" .. tostring(item.name) .. "' runs externally -- switched Neovim to " .. cwd,
+		vim.log.levels.INFO
+	)
+end
+
 -- Picker ----------------------------------------------------------------
 
 local function ide_item()
@@ -357,7 +398,8 @@ local function preview_item(ctx)
 	local agent = ctx.item.agent or {}
 	ctx.preview:set_lines({
 		"External Claude session -- not managed by this Neovim instance,",
-		"so there's no terminal to preview or jump into.",
+		"so there's no terminal to preview or attach to. <CR> switches Neovim",
+		"to its directory instead (a file explorer if nothing's open there).",
 		"",
 		"name:   " .. tostring(agent.name),
 		"cwd:    " .. tostring(agent.cwd),
@@ -398,14 +440,7 @@ function M.open_picker()
 			elseif item.kind == "ide" then
 				vim.cmd("ClaudeCodeFocus")
 			else
-				vim.notify(
-					"claude: '"
-						.. tostring(item.name)
-						.. "' is external -- open a terminal at "
-						.. tostring(item.cwd)
-						.. " to attach",
-					vim.log.levels.INFO
-				)
+				M.goto_external(item)
 			end
 		end,
 		actions = {
