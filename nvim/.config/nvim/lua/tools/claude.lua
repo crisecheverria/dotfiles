@@ -9,7 +9,7 @@
 -- 1. claudecode.nvim (setup in plugins.lua) runs the real Claude Code
 --    WebSocket/MCP protocol server for this Neovim instance -- the same one
 --    the official VS Code/JetBrains extensions speak. Its own dedicated
---    terminal (<leader>ac/af/ab/as/am/aa/ad below) is the one with the
+--    terminal (<C-l>/<leader>af/ab/as/am/aa/ad below) is the one with the
 --    convenience commands: :ClaudeCodeAdd, send-selection, diff review.
 -- 2. This module manages any number of *additional* `claude` sessions --
 --    each its own terminal buffer/process, for independent background
@@ -461,24 +461,14 @@ function M.open_picker()
 	})
 end
 
---- Hide the IDE session's window if it's currently visible (unlike
---- <cmd>ClaudeCode<cr>, which toggles, this is a no-op when already
---- hidden -- a dedicated counterpart to <leader>ac's "show").
-local function hide_ide_session()
-	local ok, terminal = pcall(require, "claudecode.terminal")
-	local buf = ok and terminal.get_active_terminal_bufnr()
-	if buf and vim.fn.bufwinid(buf) ~= -1 then
-		vim.cmd("ClaudeCode")
-	end
-end
-
 return {
 	keymaps = {
 		-- claudecode.nvim: the single IDE-aware session (setup in plugins.lua).
 		-- Sees open buffers/selections/diagnostics and understands @-mentions
-		-- of files already open in Neovim.
-		{ { "n" }, "<leader>ac", "<cmd>ClaudeCode<cr>", { desc = "Claude: show/toggle IDE session" } },
-		{ { "n" }, "<leader>ah", hide_ide_session, { desc = "Claude: hide IDE session" } },
+		-- of files already open in Neovim. <C-l> toggles show/hide (not
+		-- <leader>a...: typing a bare `a` enters insert mode, too easy to fire
+		-- by accident) -- <cmd>ClaudeCode<cr> already toggles either way.
+		{ { "n" }, "<C-l>", "<cmd>ClaudeCode<cr>", { desc = "Claude: show/hide IDE session" } },
 		{ { "n" }, "<leader>af", "<cmd>ClaudeCodeFocus<cr>", { desc = "Claude: focus IDE session" } },
 		{ { "n" }, "<leader>ab", "<cmd>ClaudeCodeAdd %<cr>", { desc = "Claude: add current buffer" } },
 		{ { "v" }, "<leader>as", "<cmd>ClaudeCodeSend<cr>", { desc = "Claude: send selection" } },

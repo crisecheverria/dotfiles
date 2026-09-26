@@ -161,7 +161,8 @@ return {
 		{ { "n" }, "<M-Up>", "<C-w>k", { desc = "move to upper window" } },
 		{ { "n" }, "<M-Down>", "<C-w>j", { desc = "move to lower window" } },
 		{ { "n" }, "<C-h>", "<C-w>h", { desc = "move to left window" } },
-		{ { "n" }, "<C-l>", "<C-w>l", { desc = "move to right window" } },
+		-- <C-l> freed for Claude Code (tools/claude.lua) -- <M-Right> still
+		-- moves right between windows.
 		{ { "n" }, "<C-k>", "<C-w>k", { desc = "move to upper window" } },
 		{ { "n" }, "<C-j>", "<C-w>j", { desc = "move to lower window" } },
 		{
