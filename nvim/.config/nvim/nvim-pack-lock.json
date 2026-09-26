@@ -176,6 +176,10 @@
       "rev": "41b8c42ed0099eb43824903ef606a6b051d33505",
       "src": "https://github.com/OldJobobo/retro-82.nvim"
     },
+    "servery.nvim": {
+      "rev": "79eb3dec8acbdbe726beec9d75dbb5b7759fa74b",
+      "src": "https://github.com/wurli/servery.nvim"
+    },
     "snacks.nvim": {
       "rev": "ad9ede6a9cddf16cedbd31b8932d6dcdee9b716e",
       "src": "https://github.com/folke/snacks.nvim"

@@ -174,6 +174,32 @@ require("claudecode").setup({
 	},
 })
 
+-- servery.nvim: switch between whole Neovim sessions, one per project,
+-- using Nvim's native `:connect`/`:detach` (client-server, not a
+-- multiplexer) -- each session is a detached headless `nvim --listen`
+-- process that outlives the terminal unless you kill it, so it replaces
+-- what tmux was doing at the "which project am I in" level. Since every
+-- spawned instance loads this same config, switching to a project also
+-- gets you its own claudecode.nvim IDE session for free. Complements (does
+-- not replace) tools/claude.lua's manager for several Claude tasks *within*
+-- one project. Bound to <C-f> in keymaps.lua.
+vim.pack.add({ "https://github.com/wurli/servery.nvim" })
+require("servery").setup({
+	dirs = function()
+		local out = { vim.fn.expand("~/dotfiles") }
+		for _, root in ipairs({ "~/projects", "~/personal" }) do
+			root = vim.fn.expand(root)
+			for name, kind in vim.fs.dir(root) do
+				if kind == "directory" then
+					table.insert(out, vim.fs.joinpath(root, name))
+				end
+			end
+		end
+		return out
+	end,
+	ui = { provider = "snacks" },
+})
+
 -- nvim-autopairs: insert/skip pairs, <BS> deletes both halves, <CR> expands
 -- {|} into a multi-line block. Treesitter-aware (no autopair inside strings/
 -- comments where it would be wrong, e.g. apostrophe in "don't").
