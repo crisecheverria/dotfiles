@@ -162,6 +162,20 @@ require("claudecode").setup({
 			position = "right",
 			width = 0.5,
 			border = "rounded",
+			-- <C-l> in tools/claude.lua is a normal-mode keymap, so it doesn't
+			-- fire while focus is inside the terminal (those keystrokes go
+			-- straight to the pty). This is the terminal-mode counterpart,
+			-- scoped to this window only: hides without killing the session.
+			keys = {
+				claude_hide = {
+					"<C-l>",
+					function(self)
+						self:hide()
+					end,
+					mode = "t",
+					desc = "Hide Claude",
+				},
+			},
 		},
 	},
 	-- A proposed diff otherwise splits whatever window layout you're already
