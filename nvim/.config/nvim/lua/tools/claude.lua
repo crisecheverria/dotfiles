@@ -229,7 +229,7 @@ function M.toggle_panel()
 	end
 	M.current = M.current or M.sessions[1]
 	if not M.current then
-		vim.notify("claude: no background sessions -- <leader>ao to start one", vim.log.levels.INFO)
+		vim.notify("claude: no background sessions -- :ClaudeSessionNew to start one", vim.log.levels.INFO)
 		return
 	end
 	M.show_session(M.current)
@@ -423,7 +423,7 @@ function M.open_picker()
 	vim.list_extend(items, external_items())
 
 	if #items == 0 then
-		vim.notify("claude: no sessions running -- <leader>ao to start one", vim.log.levels.INFO)
+		vim.notify("claude: no sessions running -- :ClaudeSessionNew to start one", vim.log.levels.INFO)
 		return
 	end
 
@@ -461,12 +461,24 @@ function M.open_picker()
 	})
 end
 
+--- Hide the IDE session's window if it's currently visible (unlike
+--- <cmd>ClaudeCode<cr>, which toggles, this is a no-op when already
+--- hidden -- a dedicated counterpart to <leader>ac's "show").
+local function hide_ide_session()
+	local ok, terminal = pcall(require, "claudecode.terminal")
+	local buf = ok and terminal.get_active_terminal_bufnr()
+	if buf and vim.fn.bufwinid(buf) ~= -1 then
+		vim.cmd("ClaudeCode")
+	end
+end
+
 return {
 	keymaps = {
 		-- claudecode.nvim: the single IDE-aware session (setup in plugins.lua).
 		-- Sees open buffers/selections/diagnostics and understands @-mentions
 		-- of files already open in Neovim.
-		{ { "n" }, "<leader>ac", "<cmd>ClaudeCode<cr>", { desc = "Claude: toggle IDE session" } },
+		{ { "n" }, "<leader>ac", "<cmd>ClaudeCode<cr>", { desc = "Claude: show/toggle IDE session" } },
+		{ { "n" }, "<leader>ah", hide_ide_session, { desc = "Claude: hide IDE session" } },
 		{ { "n" }, "<leader>af", "<cmd>ClaudeCodeFocus<cr>", { desc = "Claude: focus IDE session" } },
 		{ { "n" }, "<leader>ab", "<cmd>ClaudeCodeAdd %<cr>", { desc = "Claude: add current buffer" } },
 		{ { "v" }, "<leader>as", "<cmd>ClaudeCodeSend<cr>", { desc = "Claude: send selection" } },
@@ -474,8 +486,9 @@ return {
 		{ { "n" }, "<leader>aa", "<cmd>ClaudeCodeDiffAccept<cr>", { desc = "Claude: accept diff" } },
 		{ { "n" }, "<leader>ad", "<cmd>ClaudeCodeDiffDeny<cr>", { desc = "Claude: deny diff" } },
 
-		-- This module: any number of plain background sessions.
-		{ { "n" }, "<leader>ao", M.new_session, { desc = "Claude: new background session" } },
+		-- This module: any number of plain background sessions. New ones are
+		-- started via :ClaudeSessionNew (no dedicated keymap) -- <C-f>
+		-- (servery.nvim) covers "a new project/environment" now.
 		{ { "n" }, "<leader>al", M.open_picker, { desc = "Claude: list sessions" } },
 		{ { "n" }, "<leader>ap", M.toggle_panel, { desc = "Claude: toggle session panel" } },
 		{ { "n" }, "<leader>ax", M.kill_current, { desc = "Claude: kill current session" } },
