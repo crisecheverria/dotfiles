@@ -202,7 +202,7 @@ for _, config in pairs({
 	"tools/dap", -- debug adapter (lldb via Xcode) + dap-ui — no-op if deps missing
 	"tools/lsp", -- native vim.lsp via nvim-lspconfig: lua_ls, gopls, ts_ls, clangd, pyright, rust_analyzer, clojure_lsp
 	"tools/ai", -- :AIChat — streams `claude -p` output into a chat split
-	"tools/claude", -- claudecode.nvim keymaps + multi-session background-agent manager (<leader>a*)
+	"tools/claude", -- claudecode.nvim keymaps (<C-l>, <leader>af/ab/as/am/aa/ad)
 }) do
 	package.loaded[config] = false
 	local config_setup = require(config)

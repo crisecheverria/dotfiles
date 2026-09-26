@@ -152,8 +152,7 @@ require("snacks").setup({
 -- official VS Code/JetBrains extensions use), so this session sees open
 -- buffers, selections and diagnostics, and understands @-mentions of files
 -- already open in Neovim. Rendered as a floating panel docked to the right
--- half via snacks.nvim's terminal provider. Keymaps + the multi-session
--- background-agent manager built on top live in tools/claude.lua.
+-- half via snacks.nvim's terminal provider. Keymaps live in tools/claude.lua.
 vim.pack.add({ "https://github.com/coder/claudecode.nvim" })
 require("claudecode").setup({
 	git_repo_cwd = true,
@@ -180,9 +179,8 @@ require("claudecode").setup({
 -- process that outlives the terminal unless you kill it, so it replaces
 -- what tmux was doing at the "which project am I in" level. Since every
 -- spawned instance loads this same config, switching to a project also
--- gets you its own claudecode.nvim IDE session for free. Complements (does
--- not replace) tools/claude.lua's manager for several Claude tasks *within*
--- one project. Bound to <C-f> in keymaps.lua.
+-- gets you its own claudecode.nvim IDE session for free. Bound to <C-f> in
+-- keymaps.lua.
 vim.pack.add({ "https://github.com/wurli/servery.nvim" })
 require("servery").setup({
 	dirs = function()
@@ -380,7 +378,6 @@ if vim.uv.os_uname().sysname == "Linux" then
 	vim.pack.add({ "https://github.com/EdenEast/nightfox.nvim" }) -- nord (nordfox colorscheme)
 	vim.pack.add({ "https://github.com/ribru17/bamboo.nvim" }) -- osaka-jade (bamboo colorscheme)
 	vim.pack.add({ "https://github.com/OldJobobo/retro-82.nvim" }) -- retro-82
-	vim.pack.add({ "https://github.com/gthelding/monokai-pro.nvim" }) -- ristretto (monokai-pro)
 	vim.pack.add({ "https://github.com/rose-pine/neovim" }) -- rose-pine (rose-pine-dawn colorscheme)
 	vim.pack.add({ "https://github.com/folke/tokyonight.nvim" }) -- tokyo-night (tokyonight-night colorscheme)
 	vim.pack.add({ "https://github.com/bjarneo/vantablack.nvim" }) -- vantablack
