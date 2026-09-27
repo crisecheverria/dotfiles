@@ -49,12 +49,8 @@ desktop-notifications = true
   # --- Window and Appearance ---
   background-opacity = 1
   macos-titlebar-style = transparent
-  window-padding-x = 10
-  window-padding-y = 8
-  window-save-state = always
-  window-theme = auto
-  window-padding-x = 10
-  window-padding-y = 8
+  window-padding-x = 0
+  window-padding-y = 0
   window-save-state = always
   window-theme = auto
 
