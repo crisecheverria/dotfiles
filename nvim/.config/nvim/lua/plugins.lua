@@ -175,6 +175,17 @@ require("claudecode").setup({
 					mode = "t",
 					desc = "Hide Claude",
 				},
+				-- Move focus back to the previous window without touching the
+				-- Claude window itself -- it stays open and visible (still
+				-- streaming output), unlike <C-l>/hide() which closes it.
+				claude_blur = {
+					"<C-z>",
+					function()
+						vim.cmd("wincmd p")
+					end,
+					mode = { "n", "t" },
+					desc = "Blur Claude (keep visible)",
+				},
 			},
 		},
 	},
