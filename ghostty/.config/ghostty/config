@@ -49,7 +49,7 @@ desktop-notifications = true
   # --- Window and Appearance ---
   background-opacity = 1
   window-padding-x = 0
-  window-padding-y = 0
+  window-padding-y = 6,0
   window-save-state = always
   window-theme = auto
 
