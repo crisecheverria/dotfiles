@@ -158,6 +158,12 @@ require("claudecode").setup({
 	git_repo_cwd = true,
 	terminal = {
 		provider = "snacks",
+		-- claudecode.nvim's diff-review cleanup restores the terminal's width
+		-- from THIS key, not from snacks_win_opts.width, even on the "snacks"
+		-- provider -- without it, closing a diff tab shrinks the terminal to
+		-- its own hardcoded default (0.30) regardless of what snacks_win_opts
+		-- says. Keep this equal to snacks_win_opts.width below.
+		split_width_percentage = 0.5,
 		snacks_win_opts = {
 			position = "right",
 			width = 0.5,
