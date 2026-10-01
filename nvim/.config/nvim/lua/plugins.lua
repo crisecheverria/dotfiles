@@ -301,6 +301,12 @@ require("emoji").setup({
 vim.pack.add({ "https://github.com/Cannon07/code-preview.nvim" })
 require("code-preview").setup()
 
+-- render-markdown.nvim: in-buffer markdown rendering (headings, code fences,
+-- bold/italic conceal, etc). Also used by the AI chat buffer in
+-- lua/tools/ai.lua, which sets conceallevel=2 window-locally.
+vim.pack.add({ "https://github.com/MeanderingProgrammer/render-markdown.nvim" })
+require("render-markdown").setup({})
+
 -- conform.nvim: formatters per filetype, format on save. Filetypes without a
 -- declared formatter are skipped — no LSP fallback (conform's default is to
 -- not call vim.lsp.buf.format() unless told to).
