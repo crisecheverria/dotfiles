@@ -306,6 +306,15 @@ require("code-preview").setup()
 -- lua/tools/ai.lua, which sets conceallevel=2 window-locally.
 vim.pack.add({ "https://github.com/MeanderingProgrammer/render-markdown.nvim" })
 require("render-markdown").setup({})
+vim.api.nvim_create_autocmd("FileType", {
+	pattern = "markdown",
+	callback = function(ev)
+		vim.keymap.set("n", "<leader>m", "<cmd>RenderMarkdown buf_toggle<cr>", {
+			buffer = ev.buf,
+			desc = "Toggle markdown rendering",
+		})
+	end,
+})
 
 -- conform.nvim: formatters per filetype, format on save. Filetypes without a
 -- declared formatter are skipped — no LSP fallback (conform's default is to

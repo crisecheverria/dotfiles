@@ -1,7 +1,7 @@
 -- Per-filetype configuration (indent, build commands).
 -- Contributes: autocmds (FileType handlers).
 -- Per-filetype: lua/go indent (3/4), js/ts indent=2, c/cpp cmake build
--- + <leader>m / <leader>R, ghostty commentstring. Linting lives in
+-- (:make) + <leader>R, ghostty commentstring. Linting lives in
 -- nvim-lint (see plugins.lua). Disabling drops these niceties;
 -- treesitter still works.
 
@@ -46,7 +46,6 @@ local function cpp_config()
 	local build_dir = root .. "/build"
 	vim.bo.makeprg = "cmake --build " .. vim.fn.fnameescape(build_dir) .. " -j"
 
-	vim.keymap.set("n", "<leader>m", "<cmd>make<cr>", { buffer = 0, desc = "Build (cmake)" })
 	vim.keymap.set("n", "<leader>R", function()
 		local execs = cpp.find_executables(build_dir)
 		if #execs == 0 then
