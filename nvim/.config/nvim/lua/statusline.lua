@@ -95,8 +95,31 @@ _G.statusline = function()
 		.. " %02l/%02L "
 end
 
+-- Tab label: "parent/file", with a "+" when any window in the tab is modified.
+_G.tabline = function()
+	local parts = {}
+	for i = 1, vim.fn.tabpagenr("$") do
+		local win = vim.fn.tabpagewinnr(i)
+		local buf = vim.fn.tabpagebuflist(i)[win]
+		local path = vim.fn.bufname(buf)
+		local label
+		if path == "" then
+			label = vim.bo[buf].buftype == "" and "[No Name]" or vim.bo[buf].filetype
+		else
+			local fname = vim.fn.fnamemodify(path, ":t")
+			local parent = vim.fn.fnamemodify(path, ":p:h:t")
+			label = (parent == "" or vim.bo[buf].buftype ~= "") and fname or parent .. "/" .. fname
+		end
+		local mod = vim.bo[buf].modified and " +" or ""
+		local hl = i == vim.fn.tabpagenr() and "%#TabLineSel#" or "%#TabLine#"
+		parts[#parts + 1] = hl .. "%" .. i .. "T " .. label:gsub("%%", "%%%%") .. mod .. " "
+	end
+	return table.concat(parts) .. "%#TabLineFill#%T"
+end
+
 return {
 	options = {
+		tabline = "%!v:lua.tabline()",
 		statusline = "%!v:lua.statusline()",
 		statuscolumn = "%s%l%#NonText# ",
 	},

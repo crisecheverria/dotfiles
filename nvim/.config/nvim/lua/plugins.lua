@@ -30,6 +30,9 @@ require("jump").setup({
 -- nvim-dap (used by tools/dap.lua for lldb-based C/C++/ObjC debugging)
 vim.pack.add({ "https://github.com/mfussenegger/nvim-dap" })
 
+-- guh.nvim: minimal GitHub integration (PRs, issues, diffs, CI logs via `gh` CLI)
+vim.pack.add({ "https://github.com/justinmk/guh.nvim" })
+
 -- nvim-lspconfig: ships per-server configs as lsp/<server>.lua files that the
 -- 0.11+ native LSP picks up via vim.lsp.config / vim.lsp.enable. Servers are
 -- enabled in lua/tools/lsp.lua.
@@ -81,6 +84,7 @@ require("snacks").setup({
 			input = {
 				keys = {
 					-- Shift-Up/Down page the result list (not the preview).
+					["<CR>"] = { "tab", mode = { "i", "n" } }, -- open selection in a new tab
 					["<S-Down>"] = { "list_scroll_down", mode = { "i", "n" } },
 					["<S-Up>"] = { "list_scroll_up", mode = { "i", "n" } },
 					["<Home>"] = { "list_top", mode = { "i", "n" } },
@@ -92,6 +96,7 @@ require("snacks").setup({
 			},
 			list = {
 				keys = {
+					["<CR>"] = "tab",
 					["<S-Down>"] = "list_scroll_down",
 					["<S-Up>"] = "list_scroll_up",
 					["<Home>"] = "list_top",
@@ -429,3 +434,16 @@ if vim.uv.os_uname().sysname == "Linux" then
 	vim.pack.add({ "https://github.com/bjarneo/vantablack.nvim" }) -- vantablack
 	vim.pack.add({ "https://github.com/bjarneo/white.nvim" }) -- white
 end
+
+-- oil.nvim: a directory is a buffer you edit. Rename by editing a line, `dd`
+-- to delete, cut and paste to move, then `:w` to apply. Takes over `nvim .`
+-- and `:e dir/` (netrw is off), and `-` opens the current file's folder (`-`
+-- again goes up; the key is in keymaps.lua, as init.lua clears plugins' own).
+-- Snacks' explorer stays on <leader>e for the tree.
+vim.pack.add({ "https://github.com/stevearc/oil.nvim" })
+require("oil").setup({
+	default_file_explorer = true,
+	view_options = { show_hidden = true }, -- dotfiles, as the Snacks tree shows them
+	skip_confirm_for_simple_edits = true, -- renames and new files apply on :w without asking
+	watch_for_changes = true, -- files Claude makes in Titan show up without :e
+})

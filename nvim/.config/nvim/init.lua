@@ -115,6 +115,18 @@ vim.cmd.packadd("cfilter")
 vim.cmd.packadd("nvim.undotree")
 vim.cmd.packadd("nvim.difftool")
 
+-- snacks picker: SnacksPickerDir links to NonText, which in several schemes
+-- (e.g. `default`) equals the Visual bg used for the selected row, hiding the
+-- directory part of paths. Re-applied on every colorscheme change.
+vim.api.nvim_create_autocmd("ColorScheme", {
+	callback = function()
+		local comment = vim.api.nvim_get_hl(0, { name = "Comment", link = false })
+		for _, name in ipairs({ "SnacksPickerDir", "SnacksPickerPathHidden", "SnacksPickerPathIgnored" }) do
+			vim.api.nvim_set_hl(0, name, { fg = comment.fg })
+		end
+	end,
+})
+
 -- Load persisted colorscheme or fall back to darkblue
 local colorscheme_file = vim.fn.stdpath("data") .. "/colorscheme"
 local f = io.open(colorscheme_file, "r")
@@ -124,44 +136,54 @@ if f then
 end
 pcall(vim.cmd.colorscheme, saved ~= "" and saved or "darkblue")
 
--- Omarchy theme sync: Linux-only (omarchy doesn't exist on macOS).
-if vim.uv.os_uname().sysname == "Linux" then
-	-- The ~/.config/omarchy/hooks/theme-set hook writes the new colorscheme name
-	-- to this file; fs_poll detects the change within ~500ms regardless of
-	-- inotify quirks. FocusGained and VimEnter also catch it.
-	local function _apply_omarchy_colorscheme()
-		local fh = io.open(colorscheme_file, "r")
-		local cs = fh and vim.trim(fh:read("*l") or "")
-		if fh then fh:close() end
-		if cs and cs ~= "" and cs ~= vim.g.colors_name then
-			local ok, err = pcall(vim.cmd.colorscheme, cs)
-			if not ok then
-				vim.notify("omarchy theme: colorscheme '" .. cs .. "' failed: " .. tostring(err), vim.log.levels.WARN)
-			end
+-- Theme sync: something outside Neovim writes the colorscheme name to this
+-- file, and Neovim follows within ~500ms (fs_poll, regardless of inotify
+-- quirks); FocusGained and VimEnter also catch it.
+--   Linux: Omarchy's ~/.config/omarchy/hooks/theme-set hook.
+--   macOS: Titan (nvim-colorscheme = true), which regenerates colors/titan.lua
+--          from its theme and writes "titan" here on every theme change. The
+--          name stays the same, so a change to the file reloads it even when
+--          it is the scheme already in use.
+local function _apply_synced_colorscheme(reload)
+	local fh = io.open(colorscheme_file, "r")
+	local cs = fh and vim.trim(fh:read("*l") or "")
+	if fh then
+		fh:close()
+	end
+	if cs and cs ~= "" and (reload or cs ~= vim.g.colors_name) then
+		local ok, err = pcall(vim.cmd.colorscheme, cs)
+		if not ok then
+			vim.notify("theme sync: colorscheme '" .. cs .. "' failed: " .. tostring(err), vim.log.levels.WARN)
 		end
 	end
-
-	local _cs_poll = vim.uv.new_fs_poll()
-	if _cs_poll then
-		_cs_poll:start(colorscheme_file, 500, function(err)
-			if not err then
-				vim.schedule(_apply_omarchy_colorscheme)
-			end
-		end)
-	end
-
-	vim.api.nvim_create_autocmd("FocusGained", {
-		callback = _apply_omarchy_colorscheme,
-	})
-
-	-- Re-apply after all plugins are loaded. The early pcall above runs before
-	-- vim.pack.add in plugins.lua, so the colorscheme plugin isn't on the
-	-- runtimepath yet. VimEnter fires after startup completes and fixes that.
-	vim.api.nvim_create_autocmd("VimEnter", {
-		once = true,
-		callback = _apply_omarchy_colorscheme,
-	})
 end
+
+local _cs_poll = vim.uv.new_fs_poll()
+if _cs_poll then
+	_cs_poll:start(colorscheme_file, 500, function(err)
+		if not err then
+			vim.schedule(function()
+				_apply_synced_colorscheme(true)
+			end)
+		end
+	end)
+end
+
+vim.api.nvim_create_autocmd("FocusGained", {
+	callback = function()
+		_apply_synced_colorscheme(false)
+	end,
+})
+
+-- Re-apply after all plugins are loaded. The early pcall above runs before
+-- vim.pack.add in plugins.lua, so the colorscheme plugin isn't on the
+-- runtimepath yet. VimEnter fires after startup completes and fixes that.
+vim.api.nvim_create_autocmd("VimEnter", {
+	once = true,
+	callback = function()
+		_apply_synced_colorscheme(false)
+	end,
+})
 
 local utils = require("utils")
 

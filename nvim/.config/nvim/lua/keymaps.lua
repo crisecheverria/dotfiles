@@ -122,6 +122,12 @@ return {
 			end,
 			{ desc = "Toggle file explorer" },
 		},
+		{
+			{ "n" },
+			"-",
+			"<cmd>Oil<cr>",
+			{ desc = "Open the current file's folder (oil.nvim)" },
+		},
 		-- LSP-free navigation: tags (`gd`) and grep-as-references (`gr`).
 		-- `gd` -> g<C-]> uses :tjump so multiple matches show a chooser.
 		-- Generate tags with `ctags -R .` at the project root.
