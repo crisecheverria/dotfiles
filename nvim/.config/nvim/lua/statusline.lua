@@ -41,7 +41,10 @@ local function win_dir(win, buf)
 			return dir
 		end
 	end
-	return vim.fn.getcwd(win)
+	-- getcwd() takes a window number and a tab number: a window ID alone
+	-- only works for windows in the current tab.
+	local tab, nr = unpack(vim.fn.win_id2tabwin(win))
+	return vim.fn.getcwd(nr, tab)
 end
 
 -- Branch per folder, looked up async; nil = not asked yet.
@@ -75,7 +78,10 @@ end
 vim.api.nvim_create_autocmd({ "BufEnter", "FocusGained", "DirChanged" }, {
 	callback = function()
 		for _, win in ipairs(vim.api.nvim_list_wins()) do
-			update_branch(win_dir(win, vim.api.nvim_win_get_buf(win)))
+			-- Never let the branch lookup break what fired the event.
+			pcall(function()
+				update_branch(win_dir(win, vim.api.nvim_win_get_buf(win)))
+			end)
 		end
 	end,
 })
