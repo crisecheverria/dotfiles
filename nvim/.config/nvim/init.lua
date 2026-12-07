@@ -38,8 +38,11 @@ vim.opt.clipboard = "unnamedplus"
 -- Copy via OSC52 (tunnels through tmux via allow-passthrough, no WAYLAND_DISPLAY needed).
 -- Paste via system tool: OSC52 read queries don't reliably round-trip through tmux,
 -- so wl-paste/pbpaste reads from the same system clipboard that OSC52 just wrote to.
+-- Local macOS: skip this and let Neovim use pbcopy/pbpaste, which works in any
+-- terminal (Titan's shell ignores OSC52). Over SSH, OSC52 is still needed.
 local _has_osc52, _osc52 = pcall(require, "vim.ui.clipboard.osc52")
-if _has_osc52 then
+local _local_mac = vim.fn.has("mac") == 1 and not vim.env.SSH_TTY
+if _has_osc52 and not _local_mac then
 	local function _paste(reg)
 		return function()
 			if vim.fn.executable("wl-paste") == 1 then
@@ -183,6 +186,46 @@ vim.api.nvim_create_autocmd("VimEnter", {
 	callback = function()
 		_apply_synced_colorscheme(false)
 	end,
+})
+
+-- Day/night: on macOS, 'background' follows the system's appearance (checked at
+-- start, on focus and every 5 s); a scheme with both modes (titan) follows. `defaults read -g AppleInterfaceStyle` prints
+-- "Dark" in dark mode and fails in light mode.
+if vim.fn.has("mac") == 1 then
+	local function _follow_system_appearance()
+		vim.system({ "defaults", "read", "-g", "AppleInterfaceStyle" }, { text = true }, function(out)
+			local mode = (out.code == 0 and vim.trim(out.stdout or "") == "Dark") and "dark" or "light"
+			vim.schedule(function()
+				if vim.o.background ~= mode then
+					vim.o.background = mode
+				end
+			end)
+		end)
+	end
+
+	-- Setting 'background' reloads the current scheme by itself (:h 'background').
+	vim.api.nvim_create_autocmd({ "VimEnter", "FocusGained" }, { callback = _follow_system_appearance })
+	local _appearance_timer = vim.uv.new_timer()
+	if _appearance_timer then
+		_appearance_timer:start(5000, 5000, vim.schedule_wrap(_follow_system_appearance))
+	end
+	_follow_system_appearance()
+end
+
+-- Tell the terminal (Rex, Ghostty, ...) Neovim's folder with OSC 7, so the
+-- pane title follows :cd/:tcd (and Titan opening a session) instead of
+-- keeping the folder the shell reported before Neovim started.
+local function _report_cwd()
+	if vim.v.stderr == nil or #vim.api.nvim_list_uis() == 0 then
+		return
+	end
+	local dir = vim.fn.getcwd():gsub("[^%w%-%._~/]", function(c)
+		return ("%%%02X"):format(c:byte())
+	end)
+	vim.fn.chansend(vim.v.stderr, "\027]7;file://" .. vim.fn.hostname() .. dir .. "\027\\")
+end
+vim.api.nvim_create_autocmd({ "VimEnter", "DirChanged", "TabEnter" }, {
+	callback = _report_cwd,
 })
 
 local utils = require("utils")

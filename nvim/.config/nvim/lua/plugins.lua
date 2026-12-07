@@ -447,3 +447,15 @@ require("oil").setup({
 	skip_confirm_for_simple_edits = true, -- renames and new files apply on :w without asking
 	watch_for_changes = true, -- files Claude makes in Titan show up without :e
 })
+
+-- titan.nvim: Titan's sessions in Neovim, from the titan-gpui repo (not on
+-- GitHub, so it's added to the runtimepath instead of vim.pack). The plugin
+-- starts titand the first time it's needed; after rebuilding titand, stop
+-- it (`pkill -x titand`) and the next :Titan starts the new build.
+local titan_repo = vim.fn.expand("~/personal/titan-gpui")
+if vim.uv.fs_stat(titan_repo .. "/apps/titan-nvim") then
+	vim.opt.rtp:append(titan_repo .. "/apps/titan-nvim")
+	require("titan").setup({
+		cmd = { titan_repo .. "/target/debug/titand" },
+	})
+end

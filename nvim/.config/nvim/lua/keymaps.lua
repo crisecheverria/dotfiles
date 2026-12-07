@@ -69,6 +69,7 @@ return {
 			{ desc = "Diagnostics → quickfix" },
 		},
 		{ { "n" }, "<leader>u", "<cmd>Undotree<cr>", { desc = "Toggle undo tree" } },
+		{ { "n" }, "<leader>?", "<cmd>Keymaps<cr>", { desc = "Search keymaps" } },
 		{ { "n" }, "<C-f>", "<cmd>Sv<cr>", { desc = "Switch Neovim session (servery.nvim)" } },
 		{ { "n" }, "<leader>df", ":DiffTool ", { desc = "DiffTool <left> <right>" } },
 		{

@@ -1,7 +1,7 @@
 -- Custom statusline builder (no plugin).
 -- Contributes: options (sets `statusline` and `statuscolumn`).
--- Renders: mode | git branch (cached async) | filename | diagnostics E/W |
--- file status | filetype | line count.
+-- Renders: mode | folder | git branch (cached async) | filename | diagnostics E/W |
+-- file status | Titan sessions waiting | filetype | line count.
 -- Disable to fall back to Neovim's default statusline.
 
 local mode_names = {
@@ -21,45 +21,76 @@ local mode_names = {
 	t = "T",
 }
 
-local cached_branch = ""
+-- The window whose status line is being drawn (each window draws its own, and
+-- the current one may be another), and its buffer.
+local function drawn_win()
+	local win = vim.g.statusline_winid
+	if not win or not vim.api.nvim_win_is_valid(win) then
+		win = vim.api.nvim_get_current_win()
+	end
+	return win, vim.api.nvim_win_get_buf(win)
+end
 
-local function update_branch()
-	if vim.bo.buftype ~= "" then
-		cached_branch = ""
+-- A window's folder for git: its file's folder, else the window's own cwd
+-- (which follows :lcd/:tcd, as titan.nvim's sessions do).
+local function win_dir(win, buf)
+	if vim.bo[buf].buftype == "" then
+		local name = vim.api.nvim_buf_get_name(buf)
+		local dir = name ~= "" and vim.fn.fnamemodify(name, ":p:h") or ""
+		if dir ~= "" and vim.fn.isdirectory(dir) == 1 then
+			return dir
+		end
+	end
+	return vim.fn.getcwd(win)
+end
+
+-- Branch per folder, looked up async; nil = not asked yet.
+local branches, asking = {}, {}
+
+local function update_branch(dir)
+	if asking[dir] then
 		return
 	end
-	local dir = vim.fn.expand("%:p:h")
-	if dir == "" then
-		cached_branch = ""
-		return
-	end
+	asking[dir] = true
 	vim.system({ "git", "-C", dir, "branch", "--show-current" }, { text = true }, function(result)
 		vim.schedule(function()
-			if result.code ~= 0 or result.stdout == "" then
-				cached_branch = ""
-			else
-				local branch = result.stdout:gsub("\n", "")
-				if #branch > 15 then
-					branch = branch:sub(1, 15) .. "..."
+			asking[dir] = nil
+			local branch = ""
+			if result.code == 0 and result.stdout ~= "" then
+				branch = result.stdout:gsub("\n", "")
+				if #branch > 30 then
+					branch = branch:sub(1, 30) .. "..."
 				end
-				cached_branch = " " .. branch .. " |"
+				branch = " " .. branch .. " |"
 			end
-			vim.cmd.redrawstatus()
+			if branches[dir] ~= branch then
+				branches[dir] = branch
+				vim.cmd("redrawstatus!")
+			end
 		end)
 	end)
 end
 
+-- Ask again for every folder on screen: a checkout or :tcd may have moved them.
 vim.api.nvim_create_autocmd({ "BufEnter", "FocusGained", "DirChanged" }, {
-	callback = update_branch,
+	callback = function()
+		for _, win in ipairs(vim.api.nvim_list_wins()) do
+			update_branch(win_dir(win, vim.api.nvim_win_get_buf(win)))
+		end
+	end,
 })
 
-local function git_branch()
-	return cached_branch
+local function git_branch(win, buf)
+	local dir = win_dir(win, buf)
+	if branches[dir] == nil then
+		update_branch(dir)
+	end
+	return branches[dir] or ""
 end
 
-local function diagnostics()
-	local e = #vim.diagnostic.get(0, { severity = vim.diagnostic.severity.ERROR })
-	local w = #vim.diagnostic.get(0, { severity = vim.diagnostic.severity.WARN })
+local function diagnostics(buf)
+	local e = #vim.diagnostic.get(buf, { severity = vim.diagnostic.severity.ERROR })
+	local w = #vim.diagnostic.get(buf, { severity = vim.diagnostic.severity.WARN })
 	local parts = {}
 	if e > 0 then
 		table.insert(parts, "%#DiagnosticError#E:" .. e)
@@ -73,25 +104,64 @@ local function diagnostics()
 	return " " .. table.concat(parts, " ") .. "%* |"
 end
 
-local function short_path()
-	local buf = vim.api.nvim_buf_get_name(0)
-	if buf == "" then return "[No Name]" end
-	local parent = vim.fn.fnamemodify(buf, ":p:h:t")
-	local fname = vim.fn.fnamemodify(buf, ":t")
+-- Titan sessions from titan.nvim: those that need you (⚑) or have news (●)
+-- in the warning colour, those working (…) plain. Empty until this Neovim
+-- has talked to titand (the first :Titan), and when the plugin isn't there.
+local function titan()
+	local t = package.loaded.titan
+	local ok, c = pcall(function()
+		return t.counts()
+	end)
+	if not ok then
+		return ""
+	end
+	local waiting, parts = {}, {}
+	if c.need > 0 then
+		waiting[#waiting + 1] = "⚑ " .. c.need
+	end
+	if c.news > 0 then
+		waiting[#waiting + 1] = "● " .. c.news
+	end
+	if #waiting > 0 then
+		parts[#parts + 1] = "%#DiagnosticWarn#" .. table.concat(waiting, " · ") .. "%*"
+	end
+	if c.working > 0 then
+		parts[#parts + 1] = "… " .. c.working
+	end
+	return #parts > 0 and (table.concat(parts, " · ") .. " | ") or ""
+end
+
+local function short_path(buf)
+	local name = vim.api.nvim_buf_get_name(buf)
+	if name == "" then return "[No Name]" end
+	local parent = vim.fn.fnamemodify(name, ":p:h:t")
+	local fname = vim.fn.fnamemodify(name, ":t")
 	if parent == "" or parent == "." then return fname end
 	return parent .. "/" .. fname
 end
 
+-- The window's folder (follows :lcd/:tcd, so a Titan feed shows its
+-- session's folder), with home as ~.
+local function folder(win)
+	return (vim.fn.fnamemodify(vim.fn.getcwd(win), ":~"):gsub("%%", "%%%%"))
+end
+
 _G.statusline = function()
-	local mode = mode_names[vim.fn.mode()] or vim.fn.mode()
+	local win, buf = drawn_win()
+	-- The mode belongs to the current window only; others show a dash.
+	local mode = win == vim.api.nvim_get_current_win() and (mode_names[vim.fn.mode()] or vim.fn.mode()) or "-"
 	return " "
 		.. mode
+		.. " | "
+		.. folder(win)
 		.. " |"
-		.. git_branch()
+		.. git_branch(win, buf)
 		.. " "
-		.. short_path()
-		.. diagnostics()
-		.. " %= %S %= %Y"
+		.. short_path(buf)
+		.. diagnostics(buf)
+		.. " %= %S %= "
+		.. titan()
+		.. "%Y"
 		.. " %02l/%02L "
 end
 

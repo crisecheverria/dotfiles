@@ -254,11 +254,10 @@ local function colorscheme_picker()
 	end, opts)
 end
 
+-- Searchable list of every keymap (global + the current buffer's, so LSP
+-- maps show up too), matched on key and description. <cr> runs the keymap.
 local function show_keymaps()
-	vim.cmd("enew | put =execute('map')")
-	vim.bo.modifiable = false
-	vim.bo.buftype = "nofile"
-	vim.keymap.set("n", "q", "<cmd>bdelete<cr>", { buffer = 0, silent = true })
+	Snacks.picker.keymaps({ title = "Keymaps" })
 end
 
 -- :Docs [pattern] — browse ~/docs/ scoped to current buffer's filetype.
@@ -366,7 +365,8 @@ local function cht(opts)
 	)
 end
 
--- Refresh treesitter query files from nvim-treesitter master.
+-- Refresh treesitter query files from nvim-treesitter main (the branch the
+-- plugin tracks, so queries match the parsers it installs).
 -- No args: refresh every language dir already under queries/.
 -- With args: refresh only the listed languages (e.g. :UpdateQueries rust go).
 -- Uses curl --fail --remove-on-error so 4xx responses leave no file behind
@@ -387,7 +387,7 @@ local function update_queries(opts)
 	end
 
 	local kinds = { "highlights", "injections", "locals", "folds", "indents", "textobjects" }
-	local base = "https://raw.githubusercontent.com/nvim-treesitter/nvim-treesitter/master/queries"
+	local base = "https://raw.githubusercontent.com/nvim-treesitter/nvim-treesitter/main/runtime/queries"
 	local total = #langs * #kinds
 	local pending = total
 	local stats = { ok = 0, failed = 0 }

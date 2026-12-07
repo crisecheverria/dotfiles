@@ -3,7 +3,8 @@
 -- without a TTY to prompt for approval.
 -- Contributes: usercmds (:AIChat, :AIStop).
 -- :AIChat opens a >>>user / <<<assistant split.
--- Signals progress via Terminal command OSC 9;4. Distinct from `claudecode.nvim`
+-- Shows a live status line (thinking, tool in use, elapsed time) under the
+-- reply and signals progress via Terminal command OSC 9;4. Distinct from `claudecode.nvim`
 -- (plugins.lua) which wraps the interactive Claude Code TUI.
 -- Disable if you don't want the `claude` CLI wired into Neovim.
 
@@ -38,18 +39,22 @@ local function clear_spinner()
 	active_spinner = nil
 end
 
-local function start_spinner(buf, row)
+local function start_spinner(buf, state)
 	clear_spinner()
 	local frame = 1
+	local started = vim.uv.now()
 	local function tick()
 		if not vim.api.nvim_buf_is_valid(buf) then
 			clear_spinner()
 			return
 		end
+		local secs = math.floor((vim.uv.now() - started) / 1000)
+		local row = math.min(state.row, vim.api.nvim_buf_line_count(buf) - 1)
 		vim.api.nvim_buf_set_extmark(buf, spinner_ns, row, 0, {
 			id = 1,
-			virt_text = { { spinner_frames[frame] .. " Thinking…", "Comment" } },
-			virt_text_pos = "overlay",
+			virt_lines = {
+				{ { string.format("%s %s · %ds", spinner_frames[frame], state.status, secs), "Comment" } },
+			},
 		})
 		frame = frame % #spinner_frames + 1
 	end
@@ -68,43 +73,138 @@ local function cancel()
 	stop_progress()
 end
 
+local function shorten(text, max)
+	text = (text or ""):gsub("%s+", " ")
+	if #text > max then
+		return text:sub(1, max - 1) .. "…"
+	end
+	return text
+end
+
+local tool_verbs = {
+	Read = "Reading",
+	Edit = "Editing",
+	MultiEdit = "Editing",
+	Write = "Writing",
+	NotebookEdit = "Editing",
+	Bash = "Running",
+	Grep = "Searching",
+	Glob = "Finding files",
+	WebFetch = "Fetching",
+	WebSearch = "Searching the web",
+	Task = "Delegating",
+	Agent = "Delegating",
+	TodoWrite = "Updating tasks",
+}
+
+local function tool_status(name, input)
+	input = input or {}
+	local verb = tool_verbs[name] or ("Using " .. name)
+	local detail = input.file_path and vim.fn.fnamemodify(input.file_path, ":t")
+		or input.description
+		or input.command
+		or input.pattern
+		or input.url
+		or input.query
+	if detail then
+		return verb .. " " .. shorten(detail, 50)
+	end
+	return verb
+end
+
 local function stream_to_buf(buf, start_row, prompt, on_done)
 	cancel()
-	local row = start_row
+	local state = { row = start_row, status = "Starting" }
 	local partial = ""
-	local got_output = false
+	local pending = ""
+	local stderr = {}
+
+	local function append_text(text)
+		if not vim.api.nvim_buf_is_valid(buf) then
+			return
+		end
+		local pieces = vim.split(text, "\n", { plain = true })
+		for i, piece in ipairs(pieces) do
+			if i == 1 then
+				partial = partial .. piece
+				vim.api.nvim_buf_set_lines(buf, state.row, state.row + 1, false, { partial })
+			else
+				state.row = state.row + 1
+				partial = piece
+				vim.api.nvim_buf_set_lines(buf, state.row, state.row, false, { partial })
+			end
+		end
+	end
+
+	local function handle_event(e)
+		if e.type == "stream_event" then
+			local ev = e.event or {}
+			if ev.type == "content_block_start" then
+				local block = ev.content_block or {}
+				if block.type == "thinking" then
+					state.status = "Thinking"
+				elseif block.type == "text" then
+					state.status = "Writing reply"
+				elseif block.type == "tool_use" then
+					state.status = tool_status(block.name)
+				end
+			elseif ev.type == "content_block_delta" and ev.delta and ev.delta.type == "text_delta" then
+				append_text(ev.delta.text)
+			end
+		elseif e.type == "assistant" then
+			for _, block in ipairs((e.message or {}).content or {}) do
+				if block.type == "tool_use" then
+					state.status = tool_status(block.name, block.input)
+				end
+			end
+		elseif e.type == "user" then
+			state.status = "Thinking"
+		elseif e.type == "result" and e.is_error then
+			append_text("\n\n**Error:** " .. tostring(e.result or e.subtype))
+		end
+	end
 
 	start_progress()
-	start_spinner(buf, start_row)
+	start_spinner(buf, state)
 
-	active_job = vim.fn.jobstart({ "claude", "-p", prompt, "--permission-mode", "acceptEdits" }, {
+	active_job = vim.fn.jobstart({
+		"claude",
+		"-p",
+		prompt,
+		"--permission-mode",
+		"acceptEdits",
+		"--output-format",
+		"stream-json",
+		"--verbose",
+		"--include-partial-messages",
+	}, {
 		on_stdout = function(_, data)
 			vim.schedule(function()
-				if not got_output then
-					got_output = true
-					stop_progress()
-					clear_spinner()
-				end
-				if not vim.api.nvim_buf_is_valid(buf) then
-					return
-				end
 				for i, chunk in ipairs(data) do
-					if i == 1 then
-						partial = partial .. chunk
-						vim.api.nvim_buf_set_lines(buf, row, row + 1, false, { partial })
-					else
-						row = row + 1
-						partial = chunk
-						vim.api.nvim_buf_set_lines(buf, row, row, false, { partial })
+					local line = i == 1 and pending .. chunk or chunk
+					if i == #data then
+						pending = line
+					elseif line ~= "" then
+						local ok, event = pcall(vim.json.decode, line, { luanil = { object = true, array = true } })
+						if ok and type(event) == "table" then
+							handle_event(event)
+						end
 					end
 				end
 			end)
+		end,
+		on_stderr = function(_, data)
+			vim.list_extend(stderr, data)
 		end,
 		on_exit = function(_, code)
 			vim.schedule(function()
 				stop_progress()
 				clear_spinner()
 				active_job = nil
+				local err = vim.trim(table.concat(stderr, "\n"))
+				if code ~= 0 and err ~= "" then
+					append_text("\n\n**Error:** " .. err)
+				end
 				if on_done then
 					on_done(code)
 				end

@@ -5,20 +5,80 @@
 -- default-base-branch auto-detection (origin/HEAD → main/master/trunk).
 -- Disable to lose all git UI; `git` on the CLI still works, obviously.
 
+-- The remote's copy, not the local branch: a local main behind origin would
+-- put other people's commits in the diff.
 local function default_base_branch()
 	local origin_head = vim.system({ "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD" }, { text = true }):wait()
 	if origin_head.code == 0 then
 		local ref = vim.trim(origin_head.stdout)
 		if ref ~= "" then
-			return ref:gsub("^origin/", "")
+			return ref
 		end
 	end
-	for _, name in ipairs({ "main", "master", "trunk" }) do
+	for _, name in ipairs({ "origin/main", "origin/master", "origin/trunk", "main", "master", "trunk" }) do
 		if vim.system({ "git", "rev-parse", "--verify", "--quiet", name }, { text = true }):wait().code == 0 then
 			return name
 		end
 	end
 	return "main"
+end
+
+-- A command that can wait (fetch_remote) without freezing Neovim.
+local function async(fn)
+	return function(args)
+		local co = coroutine.create(fn)
+		local ok, err = coroutine.resume(co, args)
+		if not ok then
+			error(debug.traceback(co, err), 0)
+		end
+	end
+end
+
+local fetching = false
+
+-- Fetches the remote `base` is on (else origin), from inside async(). Only
+-- warns when it can't (offline): what was fetched last still works. False
+-- when a fetch is under way already.
+local function fetch_remote(base)
+	if fetching then
+		vim.notify("Still fetching…", vim.log.levels.INFO)
+		return false
+	end
+	local remotes = vim.split(vim.system({ "git", "remote" }, { text = true }):wait().stdout or "", "\n", { trimempty = true })
+	local remote = vim.tbl_contains(remotes, "origin") and "origin" or nil
+	for _, name in ipairs(remotes) do
+		if vim.startswith(base, name .. "/") then
+			remote = name
+		end
+	end
+	if not remote then
+		return true
+	end
+
+	local co = coroutine.running()
+	fetching = true
+	vim.notify("Fetching " .. remote .. "…", vim.log.levels.INFO)
+	-- Nothing may ask for a password: it would draw over Neovim.
+	local env = { GIT_TERMINAL_PROMPT = "0", SSH_ASKPASS = "/usr/bin/false", SSH_ASKPASS_REQUIRE = "force" }
+	vim.system({ "git", "fetch", "--quiet", remote }, { text = true, env = env, timeout = 20000 }, vim.schedule_wrap(function(result)
+		fetching = false
+		if result.code ~= 0 then
+			local err = result.code == 124 and "timed out" or vim.trim(result.stderr or "")
+			vim.notify("Couldn't fetch " .. remote .. ", reviewing what was fetched last: " .. err, vim.log.levels.WARN)
+		end
+		local ok, err = coroutine.resume(co)
+		if not ok then
+			vim.notify(debug.traceback(co, err), vim.log.levels.ERROR)
+		end
+	end))
+	coroutine.yield()
+
+	local behind = vim.system({ "git", "rev-list", "--count", "HEAD..@{upstream}" }, { text = true }):wait()
+	local count = behind.code == 0 and tonumber(vim.trim(behind.stdout)) or 0
+	if count > 0 then
+		vim.notify(("This branch is %d commit%s behind its remote: git pull to review the latest"):format(count, count == 1 and "" or "s"), vim.log.levels.WARN)
+	end
+	return true
 end
 
 local function git_output(cmd, title, filetype)
@@ -734,9 +794,21 @@ return {
 		},
 		{
 			"Greview",
-			function(args)
+			async(function(args)
 				local base = args.args ~= "" and args.args or default_base_branch()
-				local result = vim.system({ "git", "diff", "--name-only", base .. "...HEAD" }, { text = true }):wait()
+				if not args.bang and not fetch_remote(base) then
+					return
+				end
+				-- Where HEAD left the base: what the file list compares with, so
+				-- the left side shows it too, not the base's newer commits.
+				local merge_base = vim.system({ "git", "merge-base", base, "HEAD" }, { text = true }):wait()
+				if merge_base.code ~= 0 then
+					local err = vim.trim(merge_base.stderr)
+					vim.notify(err ~= "" and err or ("No common commit with " .. base), vim.log.levels.ERROR)
+					return
+				end
+				local base_commit = vim.trim(merge_base.stdout)
+				local result = vim.system({ "git", "diff", "--name-only", base_commit, "HEAD" }, { text = true }):wait()
 				if result.code ~= 0 then
 					vim.notify(result.stderr, vim.log.levels.ERROR)
 					return
@@ -847,7 +919,7 @@ return {
 					state.bufs = {}
 
 					-- Left: base version
-					local base_result = vim.system({ "git", "show", base .. ":" .. rel }, { text = true }):wait()
+					local base_result = vim.system({ "git", "show", base_commit .. ":" .. rel }, { text = true }):wait()
 					local base_lines = {}
 					if base_result.code == 0 then
 						base_lines = vim.split(base_result.stdout, "\n", { trimempty = false })
@@ -930,24 +1002,90 @@ return {
 					vim.keymap.set("n", "<Tab>", next_file, opts)
 					vim.keymap.set("n", "<S-Tab>", prev_file, opts)
 					vim.keymap.set("n", "q", close_review, opts)
-					vim.keymap.set("n", "gf", function()
+					-- Open the reviewed file for real in a new tab, at the cursor's
+					-- line; <C-o> there returns to the review. Returns the buffer.
+					local function open_real_file()
 						if state.index < 1 or state.index > #state.files then
-							return
+							return nil
 						end
 						local abs = root .. "/" .. state.files[state.index]
 						local cursor_line = vim.api.nvim_win_get_cursor(0)[1]
 						local review_tab = tab
 						vim.cmd("tabedit " .. vim.fn.fnameescape(abs))
 						pcall(vim.api.nvim_win_set_cursor, 0, { cursor_line, 0 })
-						local buf = vim.api.nvim_get_current_buf()
+						local real_buf = vim.api.nvim_get_current_buf()
 						vim.keymap.set("n", "<C-o>", function()
 							if vim.api.nvim_tabpage_is_valid(review_tab) then
 								vim.api.nvim_set_current_tabpage(review_tab)
 							else
-								vim.keymap.del("n", "<C-o>", { buffer = buf })
+								vim.keymap.del("n", "<C-o>", { buffer = real_buf })
 								vim.cmd("normal! \x0f")
 							end
-						end, { buffer = buf, silent = true })
+						end, { buffer = real_buf, silent = true })
+						return real_buf
+					end
+
+					vim.keymap.set("n", "gf", open_real_file, opts)
+
+					-- The diff panes are scratch buffers, so no LSP attaches to them
+					-- and the global tags `gd` has nothing to go on. Go to definition
+					-- by opening the real file on the same symbol and asking its LSP.
+					vim.keymap.set("n", "gd", function()
+						local win = vim.api.nvim_get_current_win()
+						local on_head = win == state.right_diff_win
+						if not on_head and win ~= state.left_diff_win then
+							return
+						end
+						if state.index < 1 or state.index > #state.files then
+							return
+						end
+						if not vim.uv.fs_stat(root .. "/" .. state.files[state.index]) then
+							vim.notify("File doesn't exist in the working tree", vim.log.levels.WARN)
+							return
+						end
+						local word = vim.fn.expand("<cword>")
+						local pos = vim.api.nvim_win_get_cursor(0)
+						local real_buf = open_real_file()
+						if not real_buf then
+							return
+						end
+						if on_head then
+							-- Same content as the file on disk: the position maps 1:1.
+							pcall(vim.api.nvim_win_set_cursor, 0, pos)
+						else
+							-- Base pane: lines don't map, so find the same symbol.
+							vim.api.nvim_win_set_cursor(0, { 1, 0 })
+							if word == "" or vim.fn.search([[\V\<]] .. vim.fn.escape(word, [[\]]) .. [[\>]], "cW") == 0 then
+								pcall(vim.api.nvim_win_set_cursor, 0, { pos[1], 0 })
+								vim.notify(("'%s' isn't in the current version of this file"):format(word), vim.log.levels.WARN)
+								return
+							end
+						end
+
+						local method = "textDocument/definition"
+						if #vim.lsp.get_clients({ bufnr = real_buf, method = method }) > 0 then
+							vim.lsp.buf.definition()
+							return
+						end
+						-- The server is still starting: jump once it attaches.
+						local id = vim.api.nvim_create_autocmd("LspAttach", {
+							buffer = real_buf,
+							callback = function(args)
+								local client = vim.lsp.get_client_by_id(args.data.client_id)
+								if not client or not client:supports_method(method, real_buf) then
+									return
+								end
+								vim.schedule(function()
+									if vim.api.nvim_get_current_buf() == real_buf then
+										vim.lsp.buf.definition()
+									end
+								end)
+								return true
+							end,
+						})
+						vim.defer_fn(function()
+							pcall(vim.api.nvim_del_autocmd, id)
+						end, 15000)
 					end, opts)
 				end
 
@@ -972,8 +1110,8 @@ return {
 
 				-- Load first file
 				load_file(1)
-			end,
-			{ nargs = "?", desc = "Review PR: file panel + side-by-side diff" },
+			end),
+			{ nargs = "?", bang = true, desc = "Review PR: fetch, then file panel + side-by-side diff (! skips the fetch)" },
 		},
 		{
 			"Ghistory",
