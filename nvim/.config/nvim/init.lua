@@ -3,6 +3,11 @@
 -- Lua 5.2+ (e.g. emoji.nvim). Shim it before anything else loads.
 table.unpack = table.unpack or unpack
 
+-- neorex (Neovim whose windows are Rex panes): text input in Rex's palette.
+-- Lists (vim.ui.select) stay in Snacks: Rex's palette is too narrow to read
+-- long rows. Only neorex reads this; plain Neovim ignores it.
+vim.g.neorex_config = { ui = { input = "rex" } }
+
 -- Neovim 0.12 experimental UI2: redesigned messages and command-line
 require("vim._core.ui2").enable({})
 
