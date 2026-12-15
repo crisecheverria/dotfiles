@@ -838,38 +838,83 @@ return {
 					pcall(vim.api.nvim_buf_set_name, buf, name)
 				end
 
-				-- Create a dedicated tab so we don't disturb existing layout
-				vim.cmd("tabnew")
-				local tab = vim.api.nvim_get_current_tabpage()
-
-				-- Diff area (top, two vertical splits)
-				vim.cmd("vsplit")
-				local right_win = vim.api.nvim_get_current_win()
-				vim.cmd("wincmd h")
-				local left_diff_win = vim.api.nvim_get_current_win()
-				state.left_diff_win = left_diff_win
-				state.right_diff_win = right_win
-
-				-- File panel (bottom, horizontal)
+				-- File panel buffer (shown at the bottom)
 				local panel_buf = vim.api.nvim_create_buf(false, true)
 				local display = {}
 				for i, f in ipairs(files) do
-					display[i] = "  " .. f
+					display[i] = "  " .. short_path(f)
 				end
 				vim.api.nvim_buf_set_lines(panel_buf, 0, -1, false, display)
 				vim.bo[panel_buf].modifiable = false
 				vim.bo[panel_buf].buftype = "nofile"
 				set_buf_name(panel_buf, "review:" .. base)
-				vim.cmd("botright split")
-				local panel_win = vim.api.nvim_get_current_win()
-				vim.api.nvim_win_set_buf(panel_win, panel_buf)
-				local panel_height = math.min(#files + 1, 15)
-				vim.api.nvim_win_set_height(panel_win, panel_height)
-				vim.wo[panel_win].number = false
-				vim.wo[panel_win].relativenumber = false
-				vim.wo[panel_win].winfixheight = true
-				vim.wo[panel_win].wrap = false
-				vim.wo[panel_win].cursorline = true
+				-- As wide as the longest path, within reason.
+				local panel_width = 20
+				for _, f in ipairs(files) do
+					panel_width = math.max(panel_width, vim.fn.strdisplaywidth(short_path(f)) + 3)
+				end
+				panel_width = math.min(panel_width, 50, math.max(20, math.floor(vim.o.columns * 0.3)))
+
+				-- File list on the left, at the edge, keeping its width.
+				local function make_panel()
+					vim.cmd("topleft vsplit")
+					local win = vim.api.nvim_get_current_win()
+					vim.api.nvim_win_set_buf(win, panel_buf)
+					vim.api.nvim_win_set_width(win, panel_width)
+					vim.wo[win].number = false
+					vim.wo[win].relativenumber = false
+					vim.wo[win].winfixwidth = true
+					vim.wo[win].wrap = false
+					vim.wo[win].cursorline = true
+					return win
+				end
+
+				-- Under neorex every window is a Rex pane and there is only one
+				-- tab page, so the review can't have a tab of its own: the
+				-- current window becomes the base side and gets its buffer back
+				-- on close. Panel first, so it opens at the left edge, then the
+				-- head beside the base.
+				local neorex = vim.g.neorex
+				if neorex and not _G.neorex then
+					-- Run as neorex starts (`neorex +Greview`): wait until it
+					-- watches new windows, else it can't tell where they go.
+					-- (Yield, not vim.wait, so neorex's calls get through.)
+					local co = coroutine.running()
+					for _ = 1, 100 do
+						if _G.neorex ~= nil and vim.api.nvim_win_get_config(0).external then
+							break
+						end
+						vim.defer_fn(function()
+							local ok, err = coroutine.resume(co)
+							if not ok then
+								vim.notify(debug.traceback(co, err), vim.log.levels.ERROR)
+							end
+						end, 50)
+						coroutine.yield()
+					end
+				end
+				if neorex and vim.o.columns == 80 then
+					-- Started with neorex: Neovim's screen stays at 80 columns
+					-- until Rex reports the real size, and neorex turns the
+					-- list's width into a share of that. Ask for a fifth.
+					panel_width = 16
+				end
+				local origin_buf
+				if not neorex then
+					-- A dedicated tab so we don't disturb the existing layout
+					vim.cmd("tabnew")
+				end
+				local tab = vim.api.nvim_get_current_tabpage()
+				local left_diff_win = vim.api.nvim_get_current_win()
+				if neorex then
+					origin_buf = vim.api.nvim_win_get_buf(left_diff_win)
+				end
+				local panel_win = make_panel()
+				vim.api.nvim_set_current_win(left_diff_win)
+				vim.cmd("rightbelow vsplit")
+				local right_win = vim.api.nvim_get_current_win()
+				state.left_diff_win = left_diff_win
+				state.right_diff_win = right_win
 				state.panel_buf = panel_buf
 				state.panel_win = panel_win
 
@@ -877,7 +922,7 @@ return {
 					vim.bo[panel_buf].modifiable = true
 					local lines = {}
 					for i, f in ipairs(state.files) do
-						lines[i] = (i == idx and "> " or "  ") .. f
+						lines[i] = (i == idx and "> " or "  ") .. short_path(f)
 					end
 					vim.api.nvim_buf_set_lines(panel_buf, 0, -1, false, lines)
 					vim.bo[panel_buf].modifiable = false
@@ -963,6 +1008,31 @@ return {
 
 				local function close_review()
 					vim.cmd("diffoff!")
+					if neorex then
+						-- Give the base window back its buffer, close the panes we opened.
+						if vim.api.nvim_win_is_valid(left_diff_win) then
+							local buf = origin_buf
+							if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+								buf = vim.api.nvim_create_buf(true, false)
+							end
+							vim.api.nvim_win_set_buf(left_diff_win, buf)
+							vim.api.nvim_set_current_win(left_diff_win)
+						end
+						for _, w in ipairs({ right_win, panel_win }) do
+							if vim.api.nvim_win_is_valid(w) then
+								pcall(vim.api.nvim_win_close, w, true)
+							end
+						end
+						for _, b in ipairs(state.bufs) do
+							if vim.api.nvim_buf_is_valid(b) then
+								vim.api.nvim_buf_delete(b, { force = true })
+							end
+						end
+						if vim.api.nvim_buf_is_valid(panel_buf) then
+							vim.api.nvim_buf_delete(panel_buf, { force = true })
+						end
+						return
+					end
 					for _, b in ipairs(state.bufs) do
 						if vim.api.nvim_buf_is_valid(b) then
 							vim.api.nvim_buf_delete(b, { force = true })
@@ -1010,6 +1080,25 @@ return {
 						end
 						local abs = root .. "/" .. state.files[state.index]
 						local cursor_line = vim.api.nvim_win_get_cursor(0)[1]
+						if neorex then
+							-- One tab page: open it in a pane beside the diff;
+							-- <C-o> closes that pane and goes back to the review.
+							vim.api.nvim_set_current_win(right_win)
+							vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(abs))
+							pcall(vim.api.nvim_win_set_cursor, 0, { cursor_line, 0 })
+							local real_win = vim.api.nvim_get_current_win()
+							local real_buf = vim.api.nvim_get_current_buf()
+							vim.keymap.set("n", "<C-o>", function()
+								pcall(vim.keymap.del, "n", "<C-o>", { buffer = real_buf })
+								if vim.api.nvim_win_is_valid(right_win) then
+									pcall(vim.api.nvim_win_close, real_win, false)
+									vim.api.nvim_set_current_win(right_win)
+								else
+									vim.cmd("normal! \x0f")
+								end
+							end, { buffer = real_buf, silent = true })
+							return real_buf
+						end
 						local review_tab = tab
 						vim.cmd("tabedit " .. vim.fn.fnameescape(abs))
 						pcall(vim.api.nvim_win_set_cursor, 0, { cursor_line, 0 })
