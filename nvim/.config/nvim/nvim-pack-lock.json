@@ -192,6 +192,10 @@
       "rev": "98c6ff1dcdda943d341bba3c00ae9d190a2e5f7d",
       "src": "https://github.com/JavaHello/spring-boot.nvim"
     },
+    "titan.nvim": {
+      "rev": "f0f39be41f69c6bc315139a07389f63e61babd8f",
+      "src": "https://github.com/crisecheverria/titan.nvim"
+    },
     "tokyonight.nvim": {
       "rev": "cdc07ac78467a233fd62c493de29a17e0cf2b2b6",
       "src": "https://github.com/folke/tokyonight.nvim"

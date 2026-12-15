@@ -448,14 +448,32 @@ require("oil").setup({
 	watch_for_changes = true, -- files Claude makes in Titan show up without :e
 })
 
--- titan.nvim: Titan's sessions in Neovim, from the titan-gpui repo (not on
--- GitHub, so it's added to the runtimepath instead of vim.pack). The plugin
--- starts titand the first time it's needed; after rebuilding titand, stop
--- it (`pkill -x titand`) and the next :Titan starts the new build.
-local titan_repo = vim.fn.expand("~/personal/titan-gpui")
-if vim.uv.fs_stat(titan_repo .. "/apps/titan-nvim") then
-	vim.opt.rtp:append(titan_repo .. "/apps/titan-nvim")
-	require("titan").setup({
-		cmd = { titan_repo .. "/target/debug/titand" },
+-- titan.nvim: Titan's sessions in Neovim. The plugin starts titand the first
+-- time it's needed. Switching between the two: stop titand first
+-- (`pkill -x titand`), else the plugin finds the one running and uses it.
+-- true: the published plugin from GitHub, which builds its own titand
+--   (`cargo build --release`, a few minutes the first time; after an
+--   update, :Titan build, then :Titan restart).
+-- false: the titan-gpui repo, added to the runtimepath; after rebuilding
+--   titand, stop it and the next :Titan starts the new build.
+local titan_published = false
+
+if titan_published then
+	vim.api.nvim_create_autocmd("PackChanged", {
+		callback = function(ev)
+			if ev.data.spec.name == "titan.nvim" and ev.data.kind ~= "delete" then
+				vim.system({ "cargo", "build", "--release" }, { cwd = ev.data.path })
+			end
+		end,
 	})
+	vim.pack.add({ "https://github.com/crisecheverria/titan.nvim" })
+	require("titan").setup()
+else
+	local titan_repo = vim.fn.expand("~/personal/titan-gpui")
+	if vim.uv.fs_stat(titan_repo .. "/apps/titan-nvim") then
+		vim.opt.rtp:append(titan_repo .. "/apps/titan-nvim")
+		require("titan").setup({
+			cmd = { titan_repo .. "/target/debug/titand" },
+		})
+	end
 end

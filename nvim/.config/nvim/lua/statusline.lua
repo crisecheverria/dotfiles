@@ -31,8 +31,21 @@ local function drawn_win()
 	return win, vim.api.nvim_win_get_buf(win)
 end
 
--- A window's folder for git: its file's folder, else the window's own cwd
--- (which follows :lcd/:tcd, as titan.nvim's sessions do).
+-- The folder a window works in: its buffer's own (:bcd, Neovim 0.13, as
+-- titan.nvim's feeds use), else the window's (:lcd/:tcd). getcwd() of a
+-- window doesn't see a buffer's folder, so that is asked first.
+local has_bcd = vim.fn.exists(":bcd") == 2
+local function cwd_of(win, buf)
+	if has_bcd and vim.fn.haslocaldir(-1, -1, buf) == 1 then
+		return vim.fn.getcwd(-1, -1, buf)
+	end
+	-- getcwd() takes a window number and a tab number: a window ID alone
+	-- only works for windows in the current tab.
+	local tab, nr = unpack(vim.fn.win_id2tabwin(win))
+	return vim.fn.getcwd(nr, tab)
+end
+
+-- A window's folder for git: its file's folder, else the folder it works in.
 local function win_dir(win, buf)
 	if vim.bo[buf].buftype == "" then
 		local name = vim.api.nvim_buf_get_name(buf)
@@ -41,10 +54,7 @@ local function win_dir(win, buf)
 			return dir
 		end
 	end
-	-- getcwd() takes a window number and a tab number: a window ID alone
-	-- only works for windows in the current tab.
-	local tab, nr = unpack(vim.fn.win_id2tabwin(win))
-	return vim.fn.getcwd(nr, tab)
+	return cwd_of(win, buf)
 end
 
 -- Branch per folder, looked up async; nil = not asked yet.
@@ -146,10 +156,10 @@ local function short_path(buf)
 	return parent .. "/" .. fname
 end
 
--- The window's folder (follows :lcd/:tcd, so a Titan feed shows its
+-- The window's folder (follows :bcd/:lcd/:tcd, so a Titan feed shows its
 -- session's folder), with home as ~.
-local function folder(win)
-	return (vim.fn.fnamemodify(vim.fn.getcwd(win), ":~"):gsub("%%", "%%%%"))
+local function folder(win, buf)
+	return (vim.fn.fnamemodify(cwd_of(win, buf), ":~"):gsub("%%", "%%%%"))
 end
 
 _G.statusline = function()
@@ -159,7 +169,7 @@ _G.statusline = function()
 	return " "
 		.. mode
 		.. " | "
-		.. folder(win)
+		.. folder(win, buf)
 		.. " |"
 		.. git_branch(win, buf)
 		.. " "
@@ -177,6 +187,10 @@ _G.tabline = function()
 	for i = 1, vim.fn.tabpagenr("$") do
 		local win = vim.fn.tabpagewinnr(i)
 		local buf = vim.fn.tabpagebuflist(i)[win]
+		-- A tab whose window has no buffer yet (neorex keeps one tab page).
+		if type(buf) ~= "number" then
+			goto continue
+		end
 		local path = vim.fn.bufname(buf)
 		local label
 		if path == "" then
@@ -189,6 +203,7 @@ _G.tabline = function()
 		local mod = vim.bo[buf].modified and " +" or ""
 		local hl = i == vim.fn.tabpagenr() and "%#TabLineSel#" or "%#TabLine#"
 		parts[#parts + 1] = hl .. "%" .. i .. "T " .. label:gsub("%%", "%%%%") .. mod .. " "
+		::continue::
 	end
 	return table.concat(parts) .. "%#TabLineFill#%T"
 end

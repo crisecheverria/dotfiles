@@ -119,7 +119,9 @@ return {
 			{ "n" },
 			"<leader>e",
 			function()
-				Snacks.explorer()
+				-- The folder of where you are: a Titan feed's session folder
+				-- (:bcd), which Snacks doesn't see by itself.
+				Snacks.explorer({ cwd = vim.fn.getcwd() })
 			end,
 			{ desc = "Toggle file explorer" },
 		},
@@ -167,6 +169,11 @@ return {
 		{ { "n" }, "<M-Right>", "<C-w>l", { desc = "move to right window" } },
 		{ { "n" }, "<M-Up>", "<C-w>k", { desc = "move to upper window" } },
 		{ { "n" }, "<M-Down>", "<C-w>j", { desc = "move to lower window" } },
+		-- Resize: <M-S-arrows> (Ctrl-arrows are taken by macOS Spaces/Mission Control).
+		{ { "n" }, "<M-S-Up>", "<cmd>resize +2<cr>", { desc = "taller window" } },
+		{ { "n" }, "<M-S-Down>", "<cmd>resize -2<cr>", { desc = "shorter window" } },
+		{ { "n" }, "<M-S-Left>", "<cmd>vertical resize -2<cr>", { desc = "narrower window" } },
+		{ { "n" }, "<M-S-Right>", "<cmd>vertical resize +2<cr>", { desc = "wider window" } },
 		{ { "n" }, "<C-h>", "<C-w>h", { desc = "move to left window" } },
 		-- <C-l> freed for Claude Code (tools/claude.lua) -- <M-Right> still
 		-- moves right between windows.
