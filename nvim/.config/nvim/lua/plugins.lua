@@ -475,7 +475,9 @@ else
 		require("titan").setup({
 			cmd = { titan_repo .. "/target/debug/titand" },
 			markdown = "titan", -- feeds in titan.nvim's own style; render-markdown keeps other Markdown
-			view = "feed", -- under neorex too: the feed in Neovim, not an mddog pane (R still opens mddog)
+			-- mddog built from ~/personal/mddog until its next release: : and i in
+			-- the session's mddog pane go back to Neovim. Remove after the release.
+			reader = vim.fn.expand("~/personal/mddog/target/release/mdd"),
 		})
 	end
 end
