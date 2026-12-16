@@ -474,6 +474,8 @@ else
 		vim.opt.rtp:append(titan_repo .. "/apps/titan-nvim")
 		require("titan").setup({
 			cmd = { titan_repo .. "/target/debug/titand" },
+			markdown = "titan", -- feeds in titan.nvim's own style; render-markdown keeps other Markdown
+			view = "feed", -- under neorex too: the feed in Neovim, not an mddog pane (R still opens mddog)
 		})
 	end
 end
