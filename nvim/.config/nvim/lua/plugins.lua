@@ -475,6 +475,7 @@ else
 		require("titan").setup({
 			cmd = { titan_repo .. "/target/debug/titand" },
 			markdown = "titan", -- feeds in titan.nvim's own style; render-markdown keeps other Markdown
+			factory = true, -- Spaces' sessions run as factory sessions; :Titan board shows its board and S to ship
 			-- mddog built from ~/personal/mddog until its next release: : and i in
 			-- the session's mddog pane go back to Neovim. Remove after the release.
 			reader = vim.fn.expand("~/personal/mddog/target/release/mdd"),
