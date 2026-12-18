@@ -481,3 +481,24 @@ else
 		})
 	end
 end
+
+-- md-render.nvim, only in Kitty (not in Rex/neorex): Markdown preview with
+-- headings drawn bigger through Kitty's text sizing protocol (OSC 66).
+-- Titan's session panes show their conversation in it by default
+-- (lua/tools/titan_md.lua).
+--   ;mp  preview in place of the source (toggle); in a Titan pane, preview ↔ feed
+--   ;mt  preview in a new tab
+--   :MdRender pager   full-screen reader         :MdRender textsize on|off|toggle
+-- Keys go through the module contract: init.lua runs mapclear after modules load.
+local keymaps = {}
+if vim.env.KITTY_WINDOW_ID and not vim.env.REX_BLOCK then
+	vim.pack.add({ "https://github.com/delphinus/md-render.nvim" })
+	local titan_md = require("tools.titan_md")
+	titan_md.setup()
+	keymaps = {
+		{ { "n" }, "<leader>mp", titan_md.toggle, { desc = "Markdown preview (toggle); in a Titan pane, preview or feed" } },
+		{ { "n" }, "<leader>mt", "<cmd>MdRender tab<cr>", { desc = "Markdown preview in tab (toggle)" } },
+	}
+end
+
+return { keymaps = keymaps }

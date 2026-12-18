@@ -109,7 +109,7 @@
       "src": "https://github.com/daedlock/matugen.nvim"
     },
     "md-render.nvim": {
-      "rev": "75d976d89edc4b9457447ba83201ec5805600f79",
+      "rev": "c5227b4cfcedaafabc8f0efe0b5606d635d085e3",
       "src": "https://github.com/delphinus/md-render.nvim"
     },
     "miasma.nvim": {
