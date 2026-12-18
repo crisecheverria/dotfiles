@@ -3,7 +3,9 @@
 -- protocol (OSC 66), as wide as the window. What mddog does for the pane
 -- under Rex.
 --
--- A session's conversation window (its feed) shows the preview by default.
+-- A session's conversation window (its feed) shows the preview by default,
+-- unless setup({ auto = false }): then only ;mp opens it (with the
+-- line_fontsize build the feed itself has big headings; lua/tools/fontsize.lua).
 -- It is written again as a reply comes and when one is done. When Claude
 -- waits on you (a permission or a question) the pane shows the feed, where
 -- a / A / d answer, and goes back to the preview after the next reply.
@@ -180,7 +182,7 @@ end
 -- A feed coming into a window shows its preview, unless ;mp put it there or
 -- Claude waits on you.
 local function maybe_show(win)
-	if not vim.api.nvim_win_is_valid(win) or vim.w[win].titan_md_feed then
+	if not M.auto or not vim.api.nvim_win_is_valid(win) or vim.w[win].titan_md_feed then
 		return
 	end
 	local key, feed = session_of(vim.api.nvim_win_get_buf(win))
@@ -189,7 +191,10 @@ local function maybe_show(win)
 	end
 end
 
-function M.setup()
+M.auto = true
+
+function M.setup(opts)
+	M.auto = not (opts and opts.auto == false)
 	if not state() then
 		return
 	end

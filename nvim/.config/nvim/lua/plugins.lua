@@ -495,7 +495,14 @@ local keymaps = {}
 if vim.env.KITTY_WINDOW_ID and not vim.env.REX_BLOCK then
 	vim.pack.add({ "https://github.com/delphinus/md-render.nvim" })
 	local titan_md = require("tools.titan_md")
-	titan_md.setup()
+	-- With the line_fontsize build (Kitty PATH), Neovim draws the big headings
+	-- itself: in Titan's feed, Markdown files and md-render (lua/tools/fontsize.lua).
+	-- The feed then stays in the pane; ;mp still opens md-render (pictures).
+	local fontsize = require("tools.fontsize")
+	titan_md.setup({ auto = not fontsize.supported() })
+	fontsize.setup()
+	-- Pictures in Titan's feed, with Neovim's vim.ui.img (lua/tools/titan_img.lua).
+	require("tools.titan_img").setup()
 	keymaps = {
 		{ { "n" }, "<leader>mp", titan_md.toggle, { desc = "Markdown preview (toggle); in a Titan pane, preview or feed" } },
 		{ { "n" }, "<leader>mt", "<cmd>MdRender tab<cr>", { desc = "Markdown preview in tab (toggle)" } },
